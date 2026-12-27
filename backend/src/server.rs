@@ -13,7 +13,10 @@ use crate::{
     api,
     config::Config,
     db,
-    services::{janitor, storage::Storage},
+    services::{
+        janitor,
+        storage::{sudo_chown, Storage},
+    },
     state::AppState,
 };
 
@@ -32,15 +35,16 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
     let listener = TcpListener::bind(address)
         .await
         .with_context(|| format!("cannot listen on {address}"))?;
+    let shutdown = shutdown_signal().context("cannot wait for signals")?;
     tracing::info!(
-        %address,
+        address = %listener.local_addr()?,
         storage = %state.storage.root().display(),
         registration = state.config.registration_enabled,
         password_recovery = state.mailer.is_some(),
         "Ar3mis Cloud API is running"
     );
     let housekeeping = tokio::spawn(janitor::run_forever(state.clone()));
-    let result = run(listener, state, shutdown_signal()).await;
+    let result = run(listener, state, shutdown).await;
     housekeeping.abort();
     result
 }
@@ -74,23 +78,18 @@ pub async fn run(
     Ok(())
 }
 
-async fn shutdown_signal() {
+/// Completes when the process is asked to stop. Until this is called, that ends the process
+/// immediately, which does no harm while it is still starting.
+fn shutdown_signal() -> std::io::Result<impl Future<Output = ()>> {
     use tokio::signal::unix::{signal, SignalKind};
-    match (
-        signal(SignalKind::terminate()),
-        signal(SignalKind::interrupt()),
-    ) {
-        (Ok(mut terminate), Ok(mut interrupt)) => {
-            tokio::select! {
-                _ = terminate.recv() => {}
-                _ = interrupt.recv() => {}
-            }
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    Ok(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
         }
-        _ => {
-            tracing::error!("cannot wait for signals, the server can only be killed");
-            std::future::pending::<()>().await;
-        }
-    }
+    })
 }
 
 /// Opens the storage directory after making sure that it is the one that belongs to this
@@ -132,6 +131,15 @@ pub async fn open_storage(config: &Config, pool: &PgPool) -> anyhow::Result<Stor
     storage
         .prepare()
         .context("cannot write to the storage directory")?;
+    let unusable = storage.unusable_dirs().await?;
+    if !unusable.is_empty() {
+        bail!(
+            "files could not be stored, because this program may not write to:\n  {}\n\
+             Correct that with: {}",
+            unusable.join("\n  "),
+            sudo_chown(root)
+        );
+    }
     Ok(storage)
 }
 

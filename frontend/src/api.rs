@@ -1,8 +1,9 @@
 //! Requests to the server.
 //!
 //! The browser attaches the session cookies by itself. This module adds the CSRF token,
-//! which also tells the server for which session this page is meant to act, renews the session when it has to be, and turns every failure into an [`ApiError`] with
-//! a message that can be shown.
+//! which also tells the server for which session this page is meant to act. It renews the
+//! session when necessary and turns every failure into an [`ApiError`] with a message that
+//! can be shown.
 
 use std::{cell::RefCell, collections::BTreeMap};
 

@@ -21,7 +21,6 @@ use axum::{
     Json,
 };
 use chrono::{DateTime, Utc};
-use futures_util::{Stream, StreamExt};
 use serde::Deserialize;
 use shared::{
     chunk_count, chunk_range, error_code, ChunkReceipt, FileEntry, NameConflict, ReceivedChunk,
@@ -304,35 +303,7 @@ pub async fn receive_chunk(
     headers: HeaderMap,
     body: Body,
 ) -> AppResult<Json<ChunkReceipt>> {
-    let mut body = body.into_data_stream();
-    let result = store_chunk(
-        &state,
-        current.id(),
-        id,
-        query.chunk_number,
-        &headers,
-        &mut body,
-    )
-    .await;
-    if result.is_err() {
-        // A browser that is still sending would only see a broken connection instead of
-        // the reason. So the rest is read, up to the size of a regular chunk.
-        discard(&mut body, state.config.upload_chunk_size_bytes as u64).await;
-    }
-    result.map(Json)
-}
-
-async fn store_chunk<S, E>(
-    state: &AppState,
-    owner_id: i64,
-    id: Uuid,
-    number: i64,
-    headers: &HeaderMap,
-    body: &mut S,
-) -> AppResult<ChunkReceipt>
-where
-    S: Stream<Item = Result<Bytes, E>> + Unpin,
-{
+    let (owner_id, number) = (current.id(), query.chunk_number);
     let upload = Upload::find(&mut *state.pool.acquire().await?, owner_id, id).await?;
     upload.require_unfinished()?;
     let (start, end) =
@@ -366,7 +337,7 @@ where
         let _permit = state.storage.chunk_permit().await?;
         state
             .storage
-            .receive_chunk(id, number, expected as u64, body)
+            .receive_chunk(id, number, expected as u64, &mut body.into_data_stream())
             .await
     };
     let received = received.map_err(|error| match error {
@@ -424,25 +395,12 @@ where
     .await?;
     transaction.commit().await?;
 
-    Ok(ChunkReceipt {
+    Ok(Json(ChunkReceipt {
         chunk_number: number,
         received_chunks: progress.chunks,
         received_bytes: progress.bytes,
         total_chunks: upload.total_chunks(),
-    })
-}
-
-async fn discard<S, E>(body: &mut S, limit: u64)
-where
-    S: Stream<Item = Result<Bytes, E>> + Unpin,
-{
-    let mut size = 0;
-    while let Ok(Some(Ok(frame))) = tokio::time::timeout(PATIENCE, body.next()).await {
-        size += frame.len() as u64;
-        if size > limit {
-            break;
-        }
-    }
+    }))
 }
 
 pub async fn status(

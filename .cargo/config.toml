@@ -4,3 +4,8 @@
 # scripts/sqlx-prepare.sh.
 [env]
 SQLX_OFFLINE = "true"
+
+# The release build of the browser app leaves out all names, which are most of the file.
+# This section has to stay, because wasm-bindgen reads from it what the compiler used.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=--keep-section=target_features"]

@@ -250,6 +250,13 @@ async fn authorize(
     token: &str,
     viewer: Option<&CurrentUser>,
 ) -> AppResult<OpenShare> {
+    // Nothing else can be one of ours, and PostgreSQL does not even accept every text.
+    if !token
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return Err(share_not_found());
+    }
     let share = sqlx::query!(
         r#"SELECT access AS "access!", recipient_user_id, expires_at,
                   COALESCE(expires_at <= NOW(), false) AS "is_expired!",

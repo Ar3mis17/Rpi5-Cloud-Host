@@ -37,7 +37,7 @@ mime_guess = "2.0"
 percent-encoding = "2.3"
 rand = "0.9"
 rpassword = "7"
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "process"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "chrono", "uuid", "json", "macros", "migrate"] }
 thiserror = "1.0"
 time = "0.3"
@@ -78,7 +78,7 @@ opt-level = "z"
 lto = true
 codegen-units = 1
 panic = "abort"
-strip = "debuginfo"
+strip = true
 
 [profile.dev.package.argon2]
 opt-level = 3

@@ -12,7 +12,7 @@ use std::{
 use anyhow::{bail, Context};
 use clap::{Parser, Subcommand};
 use shared::{RegisterRequest, Validate};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tracing_subscriber::EnvFilter;
 
@@ -141,7 +141,8 @@ pub async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::StorageAudit { verify_checksums } => {
             db::migrate(&pool).await?;
             let storage = server::open_storage(&config, &pool).await?;
-            let audit = audit(&storage, &pool, verify_checksums).await?;
+            let mut connection = pool.acquire().await?;
+            let audit = audit(&storage, &mut connection, verify_checksums).await?;
             print!("{audit}");
             if audit.has_damage() {
                 return Ok(ExitCode::FAILURE);
@@ -294,7 +295,7 @@ pub struct Audit {
     pub checksums_verified: bool,
     /// The database knows the file, but the disk does not.
     pub missing: Vec<String>,
-    /// Size or checksum differ.
+    /// Size or checksum differ, or the file cannot be read.
     pub damaged: Vec<String>,
     /// On the disk, but unknown to the database. Harmless except for the space.
     pub unknown: Vec<String>,
@@ -337,7 +338,7 @@ impl std::fmt::Display for Audit {
 
 pub async fn audit(
     storage: &Storage,
-    pool: &PgPool,
+    connection: &mut PgConnection,
     verify_checksums: bool,
 ) -> anyhow::Result<Audit> {
     let mut audit = Audit {
@@ -353,13 +354,13 @@ pub async fn audit(
         r#"SELECT id, owner_id, storage_key AS "storage_key!", size_bytes, checksum FROM files
            WHERE storage_key IS NOT NULL ORDER BY id"#
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await?;
     let waiting = sqlx::query_scalar!(
         r#"SELECT storage_key AS "storage_key!" FROM object_deletions
            UNION SELECT storage_key FROM upload_sessions WHERE completed_at IS NULL"#
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await?;
 
     for file in &files {
@@ -368,18 +369,18 @@ pub async fn audit(
             "file {}: users/{}/files/{}",
             file.id, file.owner_id, file.storage_key
         );
-        match storage
-            .object_size(file.owner_id, &file.storage_key)
-            .await?
-        {
-            None => audit.missing.push(label),
-            Some(size) if size != file.size_bytes as u64 => {
+        match storage.object_size(file.owner_id, &file.storage_key).await {
+            Err(error) => audit
+                .damaged
+                .push(format!("{label} cannot be read: {error}")),
+            Ok(None) => audit.missing.push(label),
+            Ok(Some(size)) if size != file.size_bytes as u64 => {
                 audit.damaged.push(format!(
                     "{label} has {size} instead of {} bytes",
                     file.size_bytes
                 ));
             }
-            Some(_) => {
+            Ok(Some(_)) => {
                 if let (true, Some(expected)) = (verify_checksums, &file.checksum) {
                     if storage
                         .object_sha256(file.owner_id, &file.storage_key)
@@ -423,7 +424,7 @@ pub async fn audit(
              ON actual.owner_id = user_id
            WHERE used_bytes <> COALESCE(actual.size, 0)"#
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await?;
     for user in wrong {
         audit.wrong_usage.push(format!(

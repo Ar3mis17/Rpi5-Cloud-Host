@@ -108,6 +108,7 @@ pub fn router(state: AppState) -> Router {
         app = app.layer(cors(&state.config));
     }
     app.layer(from_fn(response::finish))
+        .layer(from_fn_with_state(state.clone(), response::read_the_rest))
         .layer(from_fn(response::log))
         .with_state(state)
 }

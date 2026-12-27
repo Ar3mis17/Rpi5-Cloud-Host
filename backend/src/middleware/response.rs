@@ -1,18 +1,26 @@
 //! What happens to every response: common headers, JSON bodies for the errors axum answers
 //! itself, and the access log.
 
-use std::time::Instant;
+use std::{
+    sync::{Arc, Mutex, PoisonError},
+    time::{Duration, Instant},
+};
 
 use axum::{
-    extract::{MatchedPath, Request},
+    body::Body,
+    extract::{MatchedPath, Request, State},
     http::{header, HeaderValue, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
 };
+use futures_util::{stream, StreamExt};
 use shared::error_code;
 use tracing::Instrument;
 
-use crate::errors::AppError;
+use crate::{errors::AppError, state::AppState};
+
+/// How long a client may pause while the rest of its request is thrown away.
+const REST_STALLED_AFTER: Duration = Duration::from_secs(10);
 
 /// Logs the route a request matched and never its actual address, which may contain the
 /// secret token of a share link.
@@ -31,6 +39,41 @@ pub async fn log(route: Option<MatchedPath>, request: Request, next: Next) -> Re
         tracing::debug!(status, ms, "answered");
     } else {
         tracing::info!(status, ms, "answered");
+    }
+    response
+}
+
+/// Reads what is left of a refused request, up to the size of a chunk. A browser that is
+/// still sending would otherwise only see a broken connection instead of the answer, which
+/// may be that the session has to be renewed.
+pub async fn read_the_rest(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if request.method().is_safe() {
+        return next.run(request).await;
+    }
+    let (parts, body) = request.into_parts();
+    let body = Arc::new(Mutex::new(body.into_data_stream()));
+    let frames = |body: Arc<Mutex<axum::body::BodyDataStream>>| {
+        stream::poll_fn(move |context| {
+            let mut body = body.lock().unwrap_or_else(PoisonError::into_inner);
+            body.poll_next_unpin(context)
+        })
+    };
+    let request = Request::from_parts(parts, Body::from_stream(frames(body.clone())));
+    let response = next.run(request).await;
+    if !response.status().is_success() {
+        let mut rest = frames(body);
+        let mut size = 0;
+        while let Ok(Some(Ok(frame))) = tokio::time::timeout(REST_STALLED_AFTER, rest.next()).await
+        {
+            size += frame.len() as i64;
+            if size > state.config.upload_chunk_size_bytes {
+                break;
+            }
+        }
     }
     response
 }

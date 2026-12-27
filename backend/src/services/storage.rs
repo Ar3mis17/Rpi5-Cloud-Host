@@ -26,6 +26,7 @@ use std::{
 
 use bytes::Bytes;
 use futures_util::{Stream, StreamExt};
+use rustix::fs::Access;
 use sha2::{Digest, Sha256};
 use tokio::{
     io::AsyncWriteExt,
@@ -329,13 +330,8 @@ impl Storage {
         let users = self.0.root.join(USERS_DIR);
         blocking(move || {
             let mut objects = Vec::new();
-            for user in std::fs::read_dir(users)? {
-                let user = user?;
-                let Some(owner_id) = user.file_name().to_str().and_then(|name| name.parse().ok())
-                else {
-                    continue;
-                };
-                let files = match std::fs::read_dir(user.path().join("files")) {
+            for (owner_id, files) in user_dirs(&users)? {
+                let files = match std::fs::read_dir(files.join("files")) {
                     Ok(files) => files,
                     Err(error) if error.kind() == ErrorKind::NotFound => continue,
                     Err(error) => return Err(error),
@@ -353,13 +349,39 @@ impl Storage {
         .await
     }
 
-    /// Size of a finished file, or `None` if it is missing.
+    /// Size of a finished file, or `None` if it is missing. Fails if it cannot be read.
     pub async fn object_size(&self, owner_id: i64, storage_key: &str) -> io::Result<Option<u64>> {
-        match tokio::fs::metadata(self.object_path(owner_id, storage_key)?).await {
-            Ok(metadata) => Ok(Some(metadata.len())),
+        let path = self.object_path(owner_id, storage_key)?;
+        blocking(move || match File::open(path) {
+            Ok(file) => Ok(Some(file.metadata()?.len())),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
-        }
+        })
+        .await
+    }
+
+    /// Existing directories in which this process cannot store files. They usually belong
+    /// to another system user, for example because the former version ran as root.
+    pub async fn unusable_dirs(&self) -> io::Result<Vec<String>> {
+        let root = self.0.root.clone();
+        blocking(move || {
+            let mut dirs = vec![root.clone(), root.join(UPLOADS_DIR), root.join(USERS_DIR)];
+            for (_, user) in user_dirs(&root.join(USERS_DIR)).unwrap_or_default() {
+                dirs.push(user.join("files"));
+                dirs.push(user);
+            }
+            let mut unusable: Vec<String> = dirs
+                .into_iter()
+                .filter(|dir| {
+                    let access = Access::READ_OK | Access::WRITE_OK | Access::EXEC_OK;
+                    dir.exists() && rustix::fs::access(dir, access).is_err()
+                })
+                .map(|dir| dir.display().to_string())
+                .collect();
+            unusable.sort();
+            Ok(unusable)
+        })
+        .await
     }
 
     pub async fn object_sha256(&self, owner_id: i64, storage_key: &str) -> io::Result<String> {
@@ -473,6 +495,36 @@ impl Drop for TemporaryFile {
             tracing::warn!(%error, "cannot remove a temporary file");
         }
     }
+}
+
+/// The command that makes a directory usable for the user this process runs as.
+pub fn sudo_chown(dir: impl std::fmt::Display) -> String {
+    let (user, group) = (
+        rustix::process::geteuid().as_raw(),
+        rustix::process::getegid().as_raw(),
+    );
+    format!("sudo chown -R {user}:{group} {dir}")
+}
+
+/// The directories below `users/` that are named after the ID of an account.
+fn user_dirs(users: &Path) -> io::Result<Vec<(i64, PathBuf)>> {
+    let entries = match std::fs::read_dir(users) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut dirs = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        if let Some(id) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse().ok())
+        {
+            dirs.push((id, entry.path()));
+        }
+    }
+    Ok(dirs)
 }
 
 /// Creates one directory and never its parents: if those are missing, the disk is gone.
