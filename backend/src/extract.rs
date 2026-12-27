@@ -42,7 +42,11 @@ impl<S: Send + Sync> FromRequestParts<S> for CurrentUser {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, AppError> {
-        parts.extensions.get::<Self>().cloned().ok_or_else(AppError::unauthenticated)
+        parts
+            .extensions
+            .get::<Self>()
+            .cloned()
+            .ok_or_else(AppError::unauthenticated)
     }
 }
 
@@ -57,9 +61,19 @@ pub struct Client {
 impl FromRequestParts<AppState> for Client {
     type Rejection = std::convert::Infallible;
 
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
-        let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
-        let forwarded = if state.config.trust_proxy_headers { forwarded_ip(&parts.headers) } else { None };
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let peer = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|info| info.0.ip());
+        let forwarded = if state.config.trust_proxy_headers {
+            forwarded_ip(&parts.headers)
+        } else {
+            None
+        };
         Ok(Self {
             ip: forwarded.or(peer).map(|ip| ip.to_canonical()),
             user_agent: parts
@@ -92,8 +106,14 @@ mod tests {
             forwarded_ip(&headers).map(|ip| ip.to_string())
         };
         assert_eq!(ip(&["203.0.113.9"]).as_deref(), Some("203.0.113.9"));
-        assert_eq!(ip(&["1.1.1.1, 203.0.113.9"]).as_deref(), Some("203.0.113.9"));
-        assert_eq!(ip(&["1.1.1.1", "2001:db8::1"]).as_deref(), Some("2001:db8::1"));
+        assert_eq!(
+            ip(&["1.1.1.1, 203.0.113.9"]).as_deref(),
+            Some("203.0.113.9")
+        );
+        assert_eq!(
+            ip(&["1.1.1.1", "2001:db8::1"]).as_deref(),
+            Some("2001:db8::1")
+        );
         assert_eq!(ip(&["not an address"]), None);
         assert_eq!(ip(&[]), None);
     }

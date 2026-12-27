@@ -6,7 +6,9 @@
 
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
-use shared::{error_code, validation::numbered_name, Breadcrumb, FileEntry, NameConflict, StorageQuota};
+use shared::{
+    error_code, validation::numbered_name, Breadcrumb, FileEntry, NameConflict, StorageQuota,
+};
 use sqlx::PgConnection;
 
 use crate::errors::{unique_violation, AppError, AppResult};
@@ -119,7 +121,11 @@ pub async fn children(
 
 /// The way from the top level to a folder, including it. Fails if the folder is not
 /// there or not a folder.
-pub async fn breadcrumbs(connection: &mut PgConnection, owner_id: i64, folder_id: i64) -> AppResult<Vec<Breadcrumb>> {
+pub async fn breadcrumbs(
+    connection: &mut PgConnection,
+    owner_id: i64,
+    folder_id: i64,
+) -> AppResult<Vec<Breadcrumb>> {
     let breadcrumbs = sqlx::query_as!(
         Breadcrumb,
         r#"WITH RECURSIVE ancestors AS (
@@ -136,14 +142,22 @@ pub async fn breadcrumbs(connection: &mut PgConnection, owner_id: i64, folder_id
     .fetch_all(connection)
     .await?;
     if breadcrumbs.is_empty() {
-        return Err(AppError::not_found("This folder does not exist or was deleted."));
+        return Err(AppError::not_found(
+            "This folder does not exist or was deleted.",
+        ));
     }
     Ok(breadcrumbs)
 }
 
 /// Makes sure that something can be put into `parent_id`. The top level always works.
-pub async fn require_folder(connection: &mut PgConnection, owner_id: i64, parent_id: Option<i64>) -> AppResult<()> {
-    let Some(parent_id) = parent_id else { return Ok(()) };
+pub async fn require_folder(
+    connection: &mut PgConnection,
+    owner_id: i64,
+    parent_id: Option<i64>,
+) -> AppResult<()> {
+    let Some(parent_id) = parent_id else {
+        return Ok(());
+    };
     let exists = sqlx::query_scalar!(
         r#"SELECT EXISTS (
                SELECT FROM files WHERE id = $1 AND owner_id = $2 AND is_folder AND deleted_at IS NULL
@@ -186,13 +200,18 @@ pub async fn resolve_name(
         )
         .fetch_all(&mut *connection)
         .await?;
-        if let Some(free) = candidates.into_iter().find(|candidate| !taken.contains(candidate)) {
+        if let Some(free) = candidates
+            .into_iter()
+            .find(|candidate| !taken.contains(candidate))
+        {
             return Ok(free);
         }
         if on_conflict == NameConflict::Fail {
             return Err(name_conflict(wanted));
         }
-        candidates = (next_number..next_number + 100).map(|number| numbered_name(wanted, number)).collect();
+        candidates = (next_number..next_number + 100)
+            .map(|number| numbered_name(wanted, number))
+            .collect();
         next_number += 100;
     }
 }
@@ -244,7 +263,11 @@ pub struct NewFile<'a> {
 }
 
 /// Adds a file and counts its size towards the usage.
-pub async fn insert_file(connection: &mut PgConnection, owner_id: i64, file: NewFile<'_>) -> AppResult<i64> {
+pub async fn insert_file(
+    connection: &mut PgConnection,
+    owner_id: i64,
+    file: NewFile<'_>,
+) -> AppResult<i64> {
     let id = sqlx::query_scalar!(
         "INSERT INTO files (owner_id, parent_id, name, storage_key, mime_type, size_bytes, checksum)
          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
@@ -321,7 +344,9 @@ pub async fn move_to_trash(connection: &mut PgConnection, owner_id: i64, id: i64
     .fetch_all(&mut *connection)
     .await?;
     if trashed.is_empty() {
-        return Err(AppError::not_found("This item does not exist or was already deleted."));
+        return Err(AppError::not_found(
+            "This item does not exist or was already deleted.",
+        ));
     }
     sqlx::query!(
         "UPDATE shares SET revoked_at = NOW() WHERE file_id = ANY($1) AND revoked_at IS NULL",
@@ -348,7 +373,11 @@ pub struct TrashedItem {
 }
 
 /// What the user deleted, latest first. Content of deleted folders is only summed up.
-pub async fn trash(connection: &mut PgConnection, owner_id: i64, page: &Page) -> AppResult<(Vec<TrashedItem>, i64)> {
+pub async fn trash(
+    connection: &mut PgConnection,
+    owner_id: i64,
+    page: &Page,
+) -> AppResult<(Vec<TrashedItem>, i64)> {
     let items = sqlx::query_as!(
         TrashedItem,
         r#"SELECT id, parent_id, name, mime_type, size_bytes, checksum, is_folder, created_at, updated_at,
@@ -397,11 +426,23 @@ pub async fn restore(connection: &mut PgConnection, owner_id: i64, id: i64) -> A
     .fetch_optional(&mut *connection)
     .await?
     .ok_or_else(not_in_trash)?;
-    let name = resolve_name(connection, owner_id, item.parent_id, &item.name, NameConflict::Rename).await?;
+    let name = resolve_name(
+        connection,
+        owner_id,
+        item.parent_id,
+        &item.name,
+        NameConflict::Rename,
+    )
+    .await?;
     // Renaming and moving first keeps the name unique at every moment.
-    sqlx::query!("UPDATE files SET name = $2, parent_id = $3 WHERE id = $1", id, name, item.parent_id)
-        .execute(&mut *connection)
-        .await?;
+    sqlx::query!(
+        "UPDATE files SET name = $2, parent_id = $3 WHERE id = $1",
+        id,
+        name,
+        item.parent_id
+    )
+    .execute(&mut *connection)
+    .await?;
     sqlx::query!(
         "UPDATE files SET deleted_at = NULL, trash_root_id = NULL, updated_at = NOW()
          WHERE owner_id = $1 AND deleted_at IS NOT NULL AND trash_root_id = $2",
@@ -425,14 +466,20 @@ pub async fn purge(connection: &mut PgConnection, owner_id: i64, roots: &[i64]) 
     .fetch_all(&mut *connection)
     .await?;
     let ids: Vec<i64> = removed.iter().map(|file| file.id).collect();
-    let keys: Vec<String> = removed.iter().filter_map(|file| file.storage_key.clone()).collect();
+    let keys: Vec<String> = removed
+        .iter()
+        .filter_map(|file| file.storage_key.clone())
+        .collect();
     let size: i64 = removed.iter().map(|file| file.size_bytes).sum();
 
     // Something deleted on its own before its folder was is still in the trash. It would
     // be restored to the top level.
-    sqlx::query!("UPDATE files SET parent_id = NULL WHERE parent_id = ANY($1) AND id <> ALL($1)", &ids)
-        .execute(&mut *connection)
-        .await?;
+    sqlx::query!(
+        "UPDATE files SET parent_id = NULL WHERE parent_id = ANY($1) AND id <> ALL($1)",
+        &ids
+    )
+    .execute(&mut *connection)
+    .await?;
     sqlx::query!(
         "INSERT INTO object_deletions (storage_key, owner_id) SELECT key, $2 FROM UNNEST($1::text[]) AS key",
         &keys,
@@ -440,7 +487,9 @@ pub async fn purge(connection: &mut PgConnection, owner_id: i64, roots: &[i64]) 
     )
     .execute(&mut *connection)
     .await?;
-    sqlx::query!("DELETE FROM files WHERE id = ANY($1)", &ids).execute(&mut *connection).await?;
+    sqlx::query!("DELETE FROM files WHERE id = ANY($1)", &ids)
+        .execute(&mut *connection)
+        .await?;
     sqlx::query!(
         "UPDATE user_storage SET used_bytes = used_bytes - $2, updated_at = NOW() WHERE user_id = $1",
         owner_id,
@@ -452,7 +501,11 @@ pub async fn purge(connection: &mut PgConnection, owner_id: i64, roots: &[i64]) 
 }
 
 /// Items the user deleted: one of them, or all.
-pub async fn trash_roots(connection: &mut PgConnection, owner_id: i64, only: Option<i64>) -> AppResult<Vec<i64>> {
+pub async fn trash_roots(
+    connection: &mut PgConnection,
+    owner_id: i64,
+    only: Option<i64>,
+) -> AppResult<Vec<i64>> {
     let roots = sqlx::query_scalar!(
         "SELECT id FROM files
          WHERE owner_id = $1 AND deleted_at IS NOT NULL AND trash_root_id = id AND ($2::bigint IS NULL OR id = $2)",

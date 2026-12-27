@@ -78,7 +78,9 @@ pub fn check_username(username: &str) -> Result<(), String> {
         .chars()
         .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-'))
     {
-        return Err("Username can only contain letters, numbers, dots, underscores and hyphens.".into());
+        return Err(
+            "Username can only contain letters, numbers, dots, underscores and hyphens.".into(),
+        );
     }
     Ok(())
 }
@@ -124,10 +126,14 @@ pub fn check_email(email: &str) -> Result<(), String> {
 pub fn check_new_password(password: &str) -> Result<(), String> {
     let length = password.chars().count();
     if length < PASSWORD_MIN_CHARS {
-        return Err(format!("Password must be at least {PASSWORD_MIN_CHARS} characters long."));
+        return Err(format!(
+            "Password must be at least {PASSWORD_MIN_CHARS} characters long."
+        ));
     }
     if length > PASSWORD_MAX_CHARS {
-        return Err(format!("Password must be at most {PASSWORD_MAX_CHARS} characters long."));
+        return Err(format!(
+            "Password must be at most {PASSWORD_MAX_CHARS} characters long."
+        ));
     }
     if password.trim().is_empty() {
         return Err("Password cannot be only spaces.".into());
@@ -154,7 +160,9 @@ pub fn check_item_name(name: &str) -> Result<(), String> {
         return Err("Enter a name.".into());
     }
     if name.chars().count() > ITEM_NAME_MAX_CHARS {
-        return Err(format!("Name must be at most {ITEM_NAME_MAX_CHARS} characters long."));
+        return Err(format!(
+            "Name must be at most {ITEM_NAME_MAX_CHARS} characters long."
+        ));
     }
     if name == "." || name == ".." {
         return Err("This name is reserved.".into());
@@ -204,10 +212,26 @@ mod tests {
 
     #[test]
     fn emails() {
-        for ok in ["a@b.co", "first.last+tag@example.com", "  padded@example.org ", "x@sub.domain.example"] {
+        for ok in [
+            "a@b.co",
+            "first.last+tag@example.com",
+            "  padded@example.org ",
+            "x@sub.domain.example",
+        ] {
             assert!(check_email(ok).is_ok(), "{ok}");
         }
-        for bad in ["", "plain", "@example.com", "a@", "a@b", "a b@example.com", "a@-x.com", "a..b@example.com", "a@b..com", ".a@b.com"] {
+        for bad in [
+            "",
+            "plain",
+            "@example.com",
+            "a@",
+            "a@b",
+            "a b@example.com",
+            "a@-x.com",
+            "a..b@example.com",
+            "a@b..com",
+            ".a@b.com",
+        ] {
             assert!(check_email(bad).is_err(), "{bad}");
         }
         assert_eq!(normalize_email("  Ana@Example.COM "), "ana@example.com");
@@ -227,7 +251,14 @@ mod tests {
 
     #[test]
     fn item_names() {
-        for ok in ["report.pdf", ".env", "日本語.txt", "a b (1).tar.gz", "...", " leading"] {
+        for ok in [
+            "report.pdf",
+            ".env",
+            "日本語.txt",
+            "a b (1).tar.gz",
+            "...",
+            " leading",
+        ] {
             assert!(check_item_name(ok).is_ok(), "{ok}");
         }
         for bad in ["", "   ", ".", "..", "a/b", "a\\b", "nul\0", "line\nbreak"] {

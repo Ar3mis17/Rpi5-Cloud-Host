@@ -203,7 +203,10 @@ pub struct ChangePasswordRequest {
 impl Validate for ChangePasswordRequest {
     fn validate(&self) -> Result<(), ValidationErrors> {
         let mut errors = ValidationErrors::new();
-        errors.check("current_password", check_existing_password(&self.current_password));
+        errors.check(
+            "current_password",
+            check_existing_password(&self.current_password),
+        );
         errors.check("new_password", check_new_password(&self.new_password));
         if self.current_password == self.new_password {
             errors.check(
@@ -314,7 +317,11 @@ pub struct UpdateFileRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// Absent keeps the folder, `null` moves to the top level.
-    #[serde(default, deserialize_with = "present_or_null", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present_or_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub parent_id: Option<Option<i64>>,
 }
 
@@ -457,7 +464,11 @@ pub struct UploadCompleteRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_conflict: Option<NameConflict>,
     /// Stores the file somewhere else than planned; `null` is the top level.
-    #[serde(default, deserialize_with = "present_or_null", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present_or_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub parent_id: Option<Option<i64>>,
 }
 
@@ -468,7 +479,11 @@ pub fn chunk_count(size_bytes: i64, chunk_size_bytes: i64) -> i64 {
 }
 
 /// Byte range `start..end` of a chunk, or `None` if the number is out of range.
-pub fn chunk_range(size_bytes: i64, chunk_size_bytes: i64, chunk_number: i64) -> Option<(i64, i64)> {
+pub fn chunk_range(
+    size_bytes: i64,
+    chunk_size_bytes: i64,
+    chunk_number: i64,
+) -> Option<(i64, i64)> {
     if chunk_number < 1 || chunk_number > chunk_count(size_bytes, chunk_size_bytes) {
         return None;
     }
@@ -514,7 +529,9 @@ impl Validate for CreateShareRequest {
     fn validate(&self) -> Result<(), ValidationErrors> {
         let mut errors = ValidationErrors::new();
         match (self.access, &self.recipient_email) {
-            (ShareAccess::Recipient, Some(email)) => errors.check("recipient_email", check_email(email)),
+            (ShareAccess::Recipient, Some(email)) => {
+                errors.check("recipient_email", check_email(email))
+            }
             (ShareAccess::Recipient, None) => errors.check(
                 "recipient_email",
                 Err("Enter the email address of the person to share with.".into()),
@@ -585,8 +602,14 @@ mod tests {
 
         // And the browser sends exactly that.
         assert_eq!(serde_json::to_value(&absent).unwrap(), json!({"name": "x"}));
-        assert_eq!(serde_json::to_value(&root).unwrap(), json!({"parent_id": null}));
-        assert_eq!(serde_json::to_value(&folder).unwrap(), json!({"parent_id": 7}));
+        assert_eq!(
+            serde_json::to_value(&root).unwrap(),
+            json!({"parent_id": null})
+        );
+        assert_eq!(
+            serde_json::to_value(&folder).unwrap(),
+            json!({"parent_id": 7})
+        );
         assert!(UpdateFileRequest::default().validate().is_err());
     }
 
@@ -612,7 +635,10 @@ mod tests {
             assert_eq!(chunk_range(size, chunk, 0), None);
             assert_eq!(chunk_range(size, chunk, expected + 1), None);
         }
-        assert_eq!(chunk_range(2 * mib + 137, mib, 3), Some((2 * mib, 2 * mib + 137)));
+        assert_eq!(
+            chunk_range(2 * mib + 137, mib, 3),
+            Some((2 * mib, 2 * mib + 137))
+        );
     }
 
     #[test]
@@ -640,16 +666,25 @@ mod tests {
             expires_at: None,
         };
         assert!(request(ShareAccess::Public, None).validate().is_ok());
-        assert!(request(ShareAccess::Public, Some("a@b.co")).validate().is_err());
-        assert!(request(ShareAccess::Recipient, Some("a@b.co")).validate().is_ok());
-        assert!(request(ShareAccess::Recipient, Some("nope")).validate().is_err());
+        assert!(request(ShareAccess::Public, Some("a@b.co"))
+            .validate()
+            .is_err());
+        assert!(request(ShareAccess::Recipient, Some("a@b.co"))
+            .validate()
+            .is_ok());
+        assert!(request(ShareAccess::Recipient, Some("nope"))
+            .validate()
+            .is_err());
         assert!(request(ShareAccess::Recipient, None).validate().is_err());
     }
 
     #[test]
     fn listing_is_flat_json() {
         let listing = FolderListing {
-            breadcrumbs: vec![Breadcrumb { id: 3, name: "Docs".into() }],
+            breadcrumbs: vec![Breadcrumb {
+                id: 3,
+                name: "Docs".into(),
+            }],
             page: PaginatedResponse::new(Vec::<FileEntry>::new(), 101, 2, 50),
         };
         let value = serde_json::to_value(&listing).unwrap();

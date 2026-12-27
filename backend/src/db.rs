@@ -75,20 +75,28 @@ pub async fn inspect(connection: &mut PgConnection) -> sqlx::Result<SchemaState>
     let tables: BTreeSet<&str> = columns.iter().map(|column| column.0.as_str()).collect();
 
     if tables.contains("_sqlx_migrations") {
-        let applied: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM public._sqlx_migrations WHERE success")
-            .fetch_one(&mut *connection)
-            .await?;
+        let applied: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM public._sqlx_migrations WHERE success")
+                .fetch_one(&mut *connection)
+                .await?;
         if applied > 0 {
             return Ok(SchemaState::Managed);
         }
     }
-    let tables: Vec<String> =
-        tables.into_iter().filter(|table| *table != "_sqlx_migrations").map(Into::into).collect();
+    let tables: Vec<String> = tables
+        .into_iter()
+        .filter(|table| *table != "_sqlx_migrations")
+        .map(Into::into)
+        .collect();
     if tables.is_empty() {
         return Ok(SchemaState::Empty);
     }
 
-    let has = |table: &str, column: &str| columns.iter().any(|entry| entry.0 == table && entry.1 == column);
+    let has = |table: &str, column: &str| {
+        columns
+            .iter()
+            .any(|entry| entry.0 == table && entry.1 == column)
+    };
     if has("shares", "share_token_hash")
         && has("sessions", "token_hash")
         && has("user_storage", "id")
@@ -99,7 +107,10 @@ pub async fn inspect(connection: &mut PgConnection) -> sqlx::Result<SchemaState>
     }
 
     let expected = columns_created_by_initial_migration(connection).await?;
-    let found: BTreeSet<Column> = columns.into_iter().filter(|column| column.0 != "_sqlx_migrations").collect();
+    let found: BTreeSet<Column> = columns
+        .into_iter()
+        .filter(|column| column.0 != "_sqlx_migrations")
+        .collect();
     if found == expected {
         return Ok(SchemaState::UntrackedInitial);
     }
@@ -122,15 +133,21 @@ async fn columns_of(connection: &mut PgConnection, schema: &str) -> sqlx::Result
 }
 
 /// Runs the first migration in a scratch schema that is rolled back again.
-async fn columns_created_by_initial_migration(connection: &mut PgConnection) -> sqlx::Result<BTreeSet<Column>> {
+async fn columns_created_by_initial_migration(
+    connection: &mut PgConnection,
+) -> sqlx::Result<BTreeSet<Column>> {
     use sqlx::Connection;
     const SCRATCH: &str = "ar3mis_schema_check";
     let initial = MIGRATOR.iter().next().expect("there is a first migration");
     let mut transaction = connection.begin().await?;
-    sqlx::raw_sql(&format!("CREATE SCHEMA {SCRATCH}; SET LOCAL search_path TO {SCRATCH}"))
+    sqlx::raw_sql(&format!(
+        "CREATE SCHEMA {SCRATCH}; SET LOCAL search_path TO {SCRATCH}"
+    ))
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::raw_sql(&initial.sql)
         .execute(&mut *transaction)
         .await?;
-    sqlx::raw_sql(&initial.sql).execute(&mut *transaction).await?;
     let columns = columns_of(&mut transaction, SCRATCH).await?;
     transaction.rollback().await?;
     Ok(columns)
@@ -140,7 +157,9 @@ async fn columns_created_by_initial_migration(connection: &mut PgConnection) -> 
 /// holds something this application did not create.
 pub async fn migrate(pool: &PgPool) -> anyhow::Result<()> {
     let mut connection = pool.acquire().await.context("cannot reach the database")?;
-    let state = inspect(&mut connection).await.context("cannot inspect the database")?;
+    let state = inspect(&mut connection)
+        .await
+        .context("cannot inspect the database")?;
     drop(connection);
     match state {
         SchemaState::Empty | SchemaState::Managed | SchemaState::UntrackedInitial => {}

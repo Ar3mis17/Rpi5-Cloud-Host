@@ -31,7 +31,10 @@ impl AppState {
         Ok(Self(Arc::new(Services {
             tokens: TokenKeys::new(&config.jwt_secret),
             passwords: Passwords::new()?,
-            limiter: RateLimiter::new(config.auth_rate_limit_attempts, config.auth_rate_limit_window),
+            limiter: RateLimiter::new(
+                config.auth_rate_limit_attempts,
+                config.auth_rate_limit_window,
+            ),
             mailer: Mailer::from_config(&config)?,
             config,
             pool,

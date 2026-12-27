@@ -23,7 +23,10 @@ pub async fn run_once(state: &AppState) {
     // One failing step must not keep the others from running.
     for (step, result) in [
         ("expired uploads", expire_uploads(state).await),
-        ("stray upload directories", remove_stray_uploads(state).await),
+        (
+            "stray upload directories",
+            remove_stray_uploads(state).await,
+        ),
         ("old trash", purge_old_trash(state).await),
         ("queued objects", remove_queued_objects(state).await),
         ("old rows", delete_old_rows(state).await),
@@ -45,7 +48,9 @@ async fn expire_uploads(state: &AppState) -> AppResult<()> {
         )
         .fetch_optional(&mut *transaction)
         .await?;
-        let Some(upload_id) = expired else { return Ok(()) };
+        let Some(upload_id) = expired else {
+            return Ok(());
+        };
         abandon_upload(&mut transaction, upload_id).await?;
         transaction.commit().await?;
         state.storage.remove_upload(upload_id).await?;
@@ -73,12 +78,14 @@ pub async fn abandon_upload(connection: &mut sqlx::PgConnection, upload_id: Uuid
 async fn remove_stray_uploads(state: &AppState) -> AppResult<()> {
     // In this order: an upload that starts in between is not on the list.
     let on_disk = state.storage.uploads_on_disk().await?;
-    let pending: HashSet<Uuid> =
-        sqlx::query_scalar!("SELECT id FROM upload_sessions WHERE completed_at IS NULL AND id = ANY($1)", &on_disk)
-            .fetch_all(&state.pool)
-            .await?
-            .into_iter()
-            .collect();
+    let pending: HashSet<Uuid> = sqlx::query_scalar!(
+        "SELECT id FROM upload_sessions WHERE completed_at IS NULL AND id = ANY($1)",
+        &on_disk
+    )
+    .fetch_all(&state.pool)
+    .await?
+    .into_iter()
+    .collect();
     for upload_id in on_disk.into_iter().filter(|id| !pending.contains(id)) {
         state.storage.remove_upload(upload_id).await?;
     }
@@ -86,7 +93,9 @@ async fn remove_stray_uploads(state: &AppState) -> AppResult<()> {
 }
 
 async fn purge_old_trash(state: &AppState) -> AppResult<()> {
-    let Some(days) = state.config.trash_retention_days else { return Ok(()) };
+    let Some(days) = state.config.trash_retention_days else {
+        return Ok(());
+    };
     let owners = sqlx::query_scalar!(
         "SELECT DISTINCT owner_id FROM files WHERE deleted_at < NOW() - make_interval(days => $1::int)",
         days as i32,
@@ -121,14 +130,21 @@ pub async fn remove_queued_objects(state: &AppState) -> AppResult<()> {
     .fetch_all(&state.pool)
     .await?;
     for object in queued {
-        if let Err(error) = state.storage.delete_object(object.owner_id, &object.storage_key).await {
+        if let Err(error) = state
+            .storage
+            .delete_object(object.owner_id, &object.storage_key)
+            .await
+        {
             // Stays queued.
             tracing::error!(%error, owner = object.owner_id, "cannot remove the content of a deleted file");
             continue;
         }
-        sqlx::query!("DELETE FROM object_deletions WHERE storage_key = $1", object.storage_key)
-            .execute(&state.pool)
-            .await?;
+        sqlx::query!(
+            "DELETE FROM object_deletions WHERE storage_key = $1",
+            object.storage_key
+        )
+        .execute(&state.pool)
+        .await?;
     }
     Ok(())
 }
@@ -139,9 +155,11 @@ async fn delete_old_rows(state: &AppState) -> AppResult<()> {
     sqlx::query!("DELETE FROM upload_sessions WHERE completed_at < NOW() - INTERVAL '1 day'")
         .execute(&mut *transaction)
         .await?;
-    sqlx::query!("DELETE FROM sessions WHERE LEAST(expires_at, revoked_at) < NOW() - INTERVAL '30 days'")
-        .execute(&mut *transaction)
-        .await?;
+    sqlx::query!(
+        "DELETE FROM sessions WHERE LEAST(expires_at, revoked_at) < NOW() - INTERVAL '30 days'"
+    )
+    .execute(&mut *transaction)
+    .await?;
     sqlx::query!("DELETE FROM password_reset_tokens WHERE expires_at < NOW() - INTERVAL '1 day'")
         .execute(&mut *transaction)
         .await?;

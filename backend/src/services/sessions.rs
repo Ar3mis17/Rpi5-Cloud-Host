@@ -76,8 +76,12 @@ pub async fn refresh(
     claims: &Claims,
     client: &Client,
 ) -> AppResult<Option<(Session, User)>> {
-    let Some(user_id) = claims.user_id() else { return Ok(None) };
-    let Some(user) = active_user(pool, claims.sid, user_id).await? else { return Ok(None) };
+    let Some(user_id) = claims.user_id() else {
+        return Ok(None);
+    };
+    let Some(user) = active_user(pool, claims.sid, user_id).await? else {
+        return Ok(None);
+    };
 
     let mut transaction = pool.begin().await?;
     let session = sqlx::query_as!(
@@ -88,7 +92,9 @@ pub async fn refresh(
     )
     .fetch_optional(&mut *transaction)
     .await?;
-    let Some(session) = session else { return Ok(None) };
+    let Some(session) = session else {
+        return Ok(None);
+    };
 
     let since_rotation = (Utc::now() - session.rotated_at).num_milliseconds() as f64 / 1000.0;
     if claims.generation == session.refresh_generation {
@@ -107,13 +113,19 @@ pub async fn refresh(
         .await?;
         transaction.commit().await?;
         Ok(Some((renewed, user)))
-    } else if claims.generation == session.refresh_generation - 1 && since_rotation <= ROTATION_GRACE_SECONDS {
+    } else if claims.generation == session.refresh_generation - 1
+        && since_rotation <= ROTATION_GRACE_SECONDS
+    {
         // Signing the unchanged session gives the token of the first reply once more.
         Ok(Some((session, user)))
     } else {
         // Somebody kept a token that has long been replaced. Whether that was a thief or
         // the owner cannot be told apart, so neither can continue.
-        tracing::warn!(session = session.id, user = user_id, "an old refresh token was used, ending the session");
+        tracing::warn!(
+            session = session.id,
+            user = user_id,
+            "an old refresh token was used, ending the session"
+        );
         revoke_in(&mut transaction, session.id).await?;
         transaction.commit().await?;
         Ok(None)
@@ -121,9 +133,12 @@ pub async fn refresh(
 }
 
 async fn revoke_in(connection: &mut PgConnection, session_id: i64) -> AppResult<()> {
-    sqlx::query!("UPDATE sessions SET revoked_at = NOW() WHERE id = $1 AND revoked_at IS NULL", session_id)
-        .execute(connection)
-        .await?;
+    sqlx::query!(
+        "UPDATE sessions SET revoked_at = NOW() WHERE id = $1 AND revoked_at IS NULL",
+        session_id
+    )
+    .execute(connection)
+    .await?;
     Ok(())
 }
 
@@ -156,7 +171,11 @@ pub async fn revoke(pool: &PgPool, user_id: i64, session_id: i64) -> AppResult<b
 }
 
 /// Ends all sessions of a user except `keep`.
-pub async fn revoke_all(connection: &mut PgConnection, user_id: i64, keep: Option<i64>) -> AppResult<()> {
+pub async fn revoke_all(
+    connection: &mut PgConnection,
+    user_id: i64,
+    keep: Option<i64>,
+) -> AppResult<()> {
     sqlx::query!(
         "UPDATE sessions SET revoked_at = NOW()
          WHERE user_id = $1 AND revoked_at IS NULL AND id IS DISTINCT FROM $2",
@@ -171,7 +190,10 @@ pub async fn revoke_all(connection: &mut PgConnection, user_id: i64, keep: Optio
 /// Enough for people to recognize their devices, without the details of a user agent.
 fn device_name(user_agent: &str) -> String {
     let find = |names: &[(&str, &str)]| {
-        names.iter().find(|(token, _)| user_agent.contains(token)).map(|(_, name)| name.to_string())
+        names
+            .iter()
+            .find(|(token, _)| user_agent.contains(token))
+            .map(|(_, name)| name.to_string())
     };
     // Order matters: Edge and Opera also claim to be Chrome, and Chrome to be Safari.
     let browser = find(&[
@@ -196,7 +218,13 @@ fn device_name(user_agent: &str) -> String {
     match (browser, system) {
         (Some(browser), Some(system)) => format!("{browser} on {system}"),
         (Some(name), None) | (None, Some(name)) => name,
-        (None, None) => user_agent.split(['/', ' ']).next().unwrap_or_default().chars().take(50).collect(),
+        (None, None) => user_agent
+            .split(['/', ' '])
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .take(50)
+            .collect(),
     }
 }
 

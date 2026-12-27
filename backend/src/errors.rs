@@ -51,20 +51,33 @@ impl AppError {
     }
 
     pub fn with_retry_after(mut self, seconds: u64) -> Self {
-        if let Self::Request { retry_after_seconds, .. } = &mut self {
+        if let Self::Request {
+            retry_after_seconds,
+            ..
+        } = &mut self
+        {
             *retry_after_seconds = Some(seconds);
         }
         self
     }
 
     /// A problem with one field, in the same form as failed validation.
-    pub fn field(status: StatusCode, code: &'static str, field: &str, message: impl Into<String>) -> Self {
+    pub fn field(
+        status: StatusCode,
+        code: &'static str,
+        field: &str,
+        message: impl Into<String>,
+    ) -> Self {
         let message = message.into();
         Self::new(status, code, message.clone()).with_details(serde_json::json!({ field: message }))
     }
 
     pub fn bad_request(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, error_code::VALIDATION_ERROR, message)
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            error_code::VALIDATION_ERROR,
+            message,
+        )
     }
 
     pub fn not_found(message: impl Into<String>) -> Self {
@@ -76,11 +89,19 @@ impl AppError {
     }
 
     pub fn unauthenticated() -> Self {
-        Self::new(StatusCode::UNAUTHORIZED, error_code::UNAUTHENTICATED, "Sign in to continue.")
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            error_code::UNAUTHENTICATED,
+            "Sign in to continue.",
+        )
     }
 
     pub fn session_ended() -> Self {
-        Self::new(StatusCode::UNAUTHORIZED, error_code::SESSION_ENDED, "Your session has ended. Sign in again.")
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            error_code::SESSION_ENDED,
+            "Your session has ended. Sign in again.",
+        )
     }
 
     pub fn code(&self) -> &'static str {
@@ -96,7 +117,10 @@ impl AppError {
 /// The database cannot be reached or refuses work, as opposed to a failed query.
 fn is_unavailable(error: &sqlx::Error) -> bool {
     match error {
-        sqlx::Error::Io(_) | sqlx::Error::Tls(_) | sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed => true,
+        sqlx::Error::Io(_)
+        | sqlx::Error::Tls(_)
+        | sqlx::Error::PoolTimedOut
+        | sqlx::Error::PoolClosed => true,
         sqlx::Error::Database(error) => error.code().is_some_and(|code| {
             // Connection exceptions, insufficient resources, operator intervention.
             code.starts_with("08") || code.starts_with("53") || code.starts_with("57P")
@@ -119,25 +143,44 @@ pub fn unique_violation(error: &sqlx::Error) -> Option<&str> {
 }
 
 fn is_disk_full(error: &std::io::Error) -> bool {
-    matches!(error.kind(), std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded)
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded
+    )
 }
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let code = self.code();
         let (status, message, details, retry_after) = match self {
-            Self::Request { status, message, details, retry_after_seconds, .. } => {
-                (status, message, details, retry_after_seconds)
-            }
+            Self::Request {
+                status,
+                message,
+                details,
+                retry_after_seconds,
+                ..
+            } => (status, message, details, retry_after_seconds),
             Self::Database(error) if is_unavailable(&error) => {
                 tracing::error!(%error, "the database is unavailable");
-                let message = "The server cannot reach its database right now. Try again in a moment.";
-                (StatusCode::SERVICE_UNAVAILABLE, message.into(), None, Some(5))
+                let message =
+                    "The server cannot reach its database right now. Try again in a moment.";
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    message.into(),
+                    None,
+                    Some(5),
+                )
             }
             Self::Database(error) if is_lock_timeout(&error) => {
                 tracing::warn!(%error, "gave up waiting for a lock");
-                let message = "The server is still busy with another change. Try again in a moment.";
-                (StatusCode::SERVICE_UNAVAILABLE, message.into(), None, Some(5))
+                let message =
+                    "The server is still busy with another change. Try again in a moment.";
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    message.into(),
+                    None,
+                    Some(5),
+                )
             }
             Self::Storage(error) if is_disk_full(&error) => {
                 tracing::error!(%error, "the storage disk is full");
@@ -147,18 +190,34 @@ impl IntoResponse for AppError {
             Self::Storage(error) => {
                 tracing::error!(%error, "a storage operation failed");
                 let message = "The server could not access its storage. Try again, and check the server if it keeps failing.";
-                (StatusCode::INTERNAL_SERVER_ERROR, message.into(), None, None)
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    message.into(),
+                    None,
+                    None,
+                )
             }
             error @ (Self::Database(_) | Self::Internal(_)) => {
                 tracing::error!(%error, "a request failed");
                 let message = "Something went wrong on the server.";
-                (StatusCode::INTERNAL_SERVER_ERROR, message.into(), None, None)
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    message.into(),
+                    None,
+                    None,
+                )
             }
         };
-        let body = ErrorResponse { error: code.to_string(), message, details };
+        let body = ErrorResponse {
+            error: code.to_string(),
+            message,
+            details,
+        };
         let mut response = (status, Json(body)).into_response();
         if let Some(seconds) = retry_after {
-            response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
         }
         response
     }
@@ -166,8 +225,12 @@ impl IntoResponse for AppError {
 
 impl From<ValidationErrors> for AppError {
     fn from(errors: ValidationErrors) -> Self {
-        Self::new(StatusCode::UNPROCESSABLE_ENTITY, error_code::VALIDATION_ERROR, errors.to_string())
-            .with_details(serde_json::json!(errors.fields()))
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            error_code::VALIDATION_ERROR,
+            errors.to_string(),
+        )
+        .with_details(serde_json::json!(errors.fields()))
     }
 }
 
@@ -176,7 +239,11 @@ impl From<ValidationErrors> for AppError {
 
 impl From<JsonRejection> for AppError {
     fn from(rejection: JsonRejection) -> Self {
-        Self::new(rejection.status(), error_code::VALIDATION_ERROR, rejection.body_text())
+        Self::new(
+            rejection.status(),
+            error_code::VALIDATION_ERROR,
+            rejection.body_text(),
+        )
     }
 }
 

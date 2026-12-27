@@ -89,6 +89,9 @@ fn Folder(#[prop(into)] folder: Signal<Option<i64>>) -> impl IntoView {
             .unwrap_or_default()
     });
     let title = move || {
+        if listing.error().is_some() && folder.with(Option::is_some) {
+            return "Folder".to_string();
+        }
         breadcrumbs.with(|crumbs| {
             crumbs
                 .last()
@@ -128,16 +131,18 @@ fn Folder(#[prop(into)] folder: Signal<Option<i64>>) -> impl IntoView {
             on:dragleave=move |_| is_dragging.set(false)
             on:drop=drop_files
         >
-            <Breadcrumbs breadcrumbs/>
+            <Breadcrumbs folder breadcrumbs/>
             <div class="heading">
                 <h1 tabindex="-1">{title}</h1>
-                <div class="controls">
-                    <button type="button" class="button" on:click=move |_| action.set(Some(Action::CreateFolder))>
-                        <Icon glyph=Glyph::NewFolder/>
-                        "New folder"
-                    </button>
-                    <FileButton label="Upload files" multiple=true primary=true on_chosen=add/>
-                </div>
+                <Show when=move || listing.error().is_none()>
+                    <div class="controls">
+                        <button type="button" class="button" on:click=move |_| action.set(Some(Action::CreateFolder))>
+                            <Icon glyph=Glyph::NewFolder/>
+                            "New folder"
+                        </button>
+                        <FileButton label="Upload files" multiple=true primary=true on_chosen=add/>
+                    </div>
+                </Show>
             </div>
             <div class:outdated=move || !is_current()>
                 <Await data=listing let:listing>
@@ -161,12 +166,12 @@ fn Folder(#[prop(into)] folder: Signal<Option<i64>>) -> impl IntoView {
 }
 
 #[component]
-fn Breadcrumbs(breadcrumbs: Memo<Vec<Breadcrumb>>) -> impl IntoView {
-    move || {
+fn Breadcrumbs(folder: Signal<Option<i64>>, breadcrumbs: Memo<Vec<Breadcrumb>>) -> impl IntoView {
+    let parents = move || {
         let mut crumbs = breadcrumbs.get();
         // The last one is the folder itself, whose name is the heading of the page.
-        crumbs.pop()?;
-        let parents = crumbs
+        crumbs.pop();
+        crumbs
             .into_iter()
             .map(|crumb| {
                 view! {
@@ -175,8 +180,11 @@ fn Breadcrumbs(breadcrumbs: Memo<Vec<Breadcrumb>>) -> impl IntoView {
                     </li>
                 }
             })
-            .collect_view();
-        Some(view! {
+            .collect_view()
+    };
+    // Also there if the folder does not exist, as a way out.
+    view! {
+        <Show when=move || folder.with(Option::is_some)>
             <nav class="breadcrumbs" aria-label="Folders above this one">
                 <ol>
                     <li>
@@ -186,7 +194,7 @@ fn Breadcrumbs(breadcrumbs: Memo<Vec<Breadcrumb>>) -> impl IntoView {
                     {parents}
                 </ol>
             </nav>
-        })
+        </Show>
     }
 }
 

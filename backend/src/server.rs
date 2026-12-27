@@ -29,7 +29,9 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
     let state = AppState::new(config, pool, storage)?;
 
     let address = state.config.listen;
-    let listener = TcpListener::bind(address).await.with_context(|| format!("cannot listen on {address}"))?;
+    let listener = TcpListener::bind(address)
+        .await
+        .with_context(|| format!("cannot listen on {address}"))?;
     tracing::info!(
         %address,
         storage = %state.storage.root().display(),
@@ -74,7 +76,10 @@ pub async fn run(
 
 async fn shutdown_signal() {
     use tokio::signal::unix::{signal, SignalKind};
-    match (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) {
+    match (
+        signal(SignalKind::terminate()),
+        signal(SignalKind::interrupt()),
+    ) {
         (Ok(mut terminate), Ok(mut interrupt)) => {
             tokio::select! {
                 _ = terminate.recv() => {}
@@ -91,8 +96,12 @@ async fn shutdown_signal() {
 /// Opens the storage directory after making sure that it is the one that belongs to this
 /// database. A new installation gets connected here.
 pub async fn open_storage(config: &Config, pool: &PgPool) -> anyhow::Result<Storage> {
-    let storage = Storage::open(&config.storage_root, config.storage_min_free_bytes, config.max_concurrent_uploads)
-        .context("cannot open the storage directory")?;
+    let storage = Storage::open(
+        &config.storage_root,
+        config.storage_min_free_bytes,
+        config.max_concurrent_uploads,
+    )
+    .context("cannot open the storage directory")?;
     let root = config.storage_root.display();
     let storage_id = storage_id(pool).await?;
     match storage.read_marker().context("cannot read the storage directory")? {
@@ -120,7 +129,9 @@ pub async fn open_storage(config: &Config, pool: &PgPool) -> anyhow::Result<Stor
             tracing::info!(%root, "set up a new storage directory");
         }
     }
-    storage.prepare().context("cannot write to the storage directory")?;
+    storage
+        .prepare()
+        .context("cannot write to the storage directory")?;
     Ok(storage)
 }
 

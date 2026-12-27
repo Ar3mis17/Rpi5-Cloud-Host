@@ -106,7 +106,10 @@ impl Config {
     }
 
     pub fn read(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
-        let mut env = Reader { lookup: &lookup, problems: Vec::new() };
+        let mut env = Reader {
+            lookup: &lookup,
+            problems: Vec::new(),
+        };
 
         let public_base_url = env.base_url("AR3MIS_PUBLIC_BASE_URL");
         let cookie_secure = env.flag("AR3MIS_SESSION_COOKIE_SECURE", true);
@@ -130,19 +133,36 @@ impl Config {
                 env.parse("AR3MIS_PORT", 8000),
             ),
             log_filter: env.log_filter("AR3MIS_LOG_LEVEL"),
-            log_json: env.choice("AR3MIS_LOG_FORMAT", &[("text", false), ("json", true)], false),
+            log_json: env.choice(
+                "AR3MIS_LOG_FORMAT",
+                &[("text", false), ("json", true)],
+                false,
+            ),
 
             database: env.database(),
-            database_max_connections: env.within("AR3MIS_DATABASE_MAX_CONNECTIONS", 10, 2..=100) as u32,
+            database_max_connections: env.within("AR3MIS_DATABASE_MAX_CONNECTIONS", 10, 2..=100)
+                as u32,
 
             storage_root: env.storage_root("AR3MIS_STORAGE_ROOT"),
-            storage_min_free_bytes: (env.within("AR3MIS_STORAGE_MIN_FREE_MB", 1024, 0..=1_048_576) * MIB) as u64,
-            default_quota_bytes: env.within("AR3MIS_DEFAULT_DISK_QUOTA_GB", 100, 1..=1_048_576) * GIB,
-            upload_max_size_bytes: env.within("AR3MIS_UPLOAD_MAX_SIZE_MB", 10_240, 1..=1_048_576) * MIB,
+            storage_min_free_bytes: (env.within("AR3MIS_STORAGE_MIN_FREE_MB", 1024, 0..=1_048_576)
+                * MIB) as u64,
+            default_quota_bytes: env.within("AR3MIS_DEFAULT_DISK_QUOTA_GB", 100, 1..=1_048_576)
+                * GIB,
+            upload_max_size_bytes: env.within("AR3MIS_UPLOAD_MAX_SIZE_MB", 10_240, 1..=1_048_576)
+                * MIB,
             upload_chunk_size_bytes: env.within("AR3MIS_UPLOAD_CHUNK_SIZE_MB", 8, 1..=256) * MIB,
-            max_concurrent_uploads: env.within("AR3MIS_MAX_CONCURRENT_UPLOADS", 8, 1..=256) as usize,
-            max_pending_uploads_per_user: env.within("AR3MIS_MAX_PENDING_UPLOADS_PER_USER", 20, 1..=1000),
-            upload_lifetime: chrono::Duration::hours(env.within("AR3MIS_UPLOAD_EXPIRE_HOURS", 48, 1..=8760)),
+            max_concurrent_uploads: env.within("AR3MIS_MAX_CONCURRENT_UPLOADS", 8, 1..=256)
+                as usize,
+            max_pending_uploads_per_user: env.within(
+                "AR3MIS_MAX_PENDING_UPLOADS_PER_USER",
+                20,
+                1..=1000,
+            ),
+            upload_lifetime: chrono::Duration::hours(env.within(
+                "AR3MIS_UPLOAD_EXPIRE_HOURS",
+                48,
+                1..=8760,
+            )),
             trash_retention_days: match env.within("AR3MIS_TRASH_RETENTION_DAYS", 30, 0..=3650) {
                 0 => None,
                 days => Some(days),
@@ -151,14 +171,18 @@ impl Config {
             jwt_secret: env.jwt_secret("AR3MIS_JWT_SECRET"),
             access_token_lifetime: env.minutes("AR3MIS_ACCESS_TOKEN_EXPIRE_MINUTES", 15),
             session_lifetime: env.minutes("AR3MIS_REFRESH_TOKEN_EXPIRE_MINUTES", 7 * 24 * 60),
-            remembered_session_lifetime: env.minutes("AR3MIS_REMEMBER_ME_EXPIRE_MINUTES", 30 * 24 * 60),
+            remembered_session_lifetime: env
+                .minutes("AR3MIS_REMEMBER_ME_EXPIRE_MINUTES", 30 * 24 * 60),
             cookie_secure,
             cookie_same_site,
             registration_enabled: env.flag("AR3MIS_REGISTRATION_ENABLED", false),
-            auth_rate_limit_attempts: env.within("AR3MIS_AUTH_RATE_LIMIT_ATTEMPTS", 10, 1..=100_000) as usize,
-            auth_rate_limit_window: Duration::from_secs(
-                env.within("AR3MIS_AUTH_RATE_LIMIT_WINDOW_SECONDS", 60, 1..=86_400) as u64,
-            ),
+            auth_rate_limit_attempts: env.within("AR3MIS_AUTH_RATE_LIMIT_ATTEMPTS", 10, 1..=100_000)
+                as usize,
+            auth_rate_limit_window: Duration::from_secs(env.within(
+                "AR3MIS_AUTH_RATE_LIMIT_WINDOW_SECONDS",
+                60,
+                1..=86_400,
+            ) as u64),
             trust_proxy_headers: env.flag("AR3MIS_TRUST_PROXY_HEADERS", false),
             allowed_origins: env.origins("AR3MIS_CORS_ALLOW_ORIGINS"),
             smtp: env.smtp(public_base_url.is_some()),
@@ -240,7 +264,9 @@ impl Reader<'_> {
     }
 
     fn text(&self, name: &str) -> Option<String> {
-        self.raw(name).map(|value| value.trim().to_string()).filter(|value| !value.is_empty())
+        self.raw(name)
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
     }
 
     fn parse<T: FromStr<Err: Display>>(&mut self, name: &str, default: T) -> T {
@@ -259,7 +285,11 @@ impl Reader<'_> {
         if range.contains(&value) {
             value
         } else {
-            self.problem(format!("{name} must be between {} and {}", range.start(), range.end()));
+            self.problem(format!(
+                "{name} must be between {} and {}",
+                range.start(),
+                range.end()
+            ));
             default
         }
     }
@@ -269,8 +299,13 @@ impl Reader<'_> {
     }
 
     fn choice<T: Copy>(&mut self, name: &str, choices: &[(&str, T)], default: T) -> T {
-        let Some(value) = self.text(name) else { return default };
-        match choices.iter().find(|(choice, _)| value.eq_ignore_ascii_case(choice)) {
+        let Some(value) = self.text(name) else {
+            return default;
+        };
+        match choices
+            .iter()
+            .find(|(choice, _)| value.eq_ignore_ascii_case(choice))
+        {
             Some((_, value)) => *value,
             None => {
                 let choices: Vec<_> = choices.iter().map(|(choice, _)| *choice).collect();
@@ -281,16 +316,27 @@ impl Reader<'_> {
     }
 
     fn flag(&mut self, name: &str, default: bool) -> bool {
-        self.choice(name, &[("true", true), ("false", false), ("1", true), ("0", false)], default)
+        self.choice(
+            name,
+            &[("true", true), ("false", false), ("1", true), ("0", false)],
+            default,
+        )
     }
 
     fn same_site(&mut self, name: &str) -> SameSite {
-        let choices = [("strict", SameSite::Strict), ("lax", SameSite::Lax), ("none", SameSite::None)];
+        let choices = [
+            ("strict", SameSite::Strict),
+            ("lax", SameSite::Lax),
+            ("none", SameSite::None),
+        ];
         self.choice(name, &choices, SameSite::Strict)
     }
 
     fn log_filter(&mut self, name: &str) -> String {
-        let filter = self.text(name).unwrap_or_else(|| "info".into()).to_lowercase();
+        let filter = self
+            .text(name)
+            .unwrap_or_else(|| "info".into())
+            .to_lowercase();
         if tracing_subscriber::EnvFilter::try_new(&filter).is_err() {
             self.problem(format!("{name} must be error, warn, info, debug or trace"));
         }
@@ -300,7 +346,9 @@ impl Reader<'_> {
     fn storage_root(&mut self, name: &str) -> PathBuf {
         let path = PathBuf::from(self.text(name).unwrap_or_default());
         if !path.is_absolute() {
-            self.problem(format!("{name} must be set to the absolute path of the directory that holds the files"));
+            self.problem(format!(
+                "{name} must be set to the absolute path of the directory that holds the files"
+            ));
         }
         path
     }
@@ -328,14 +376,20 @@ impl Reader<'_> {
         let mut required = |name: &str| {
             let value = self.raw(name).filter(|value| !is_placeholder(value));
             if value.is_none() {
-                self.problem(format!("{name} must be set, or AR3MIS_DATABASE_URL instead"));
+                self.problem(format!(
+                    "{name} must be set, or AR3MIS_DATABASE_URL instead"
+                ));
             }
             value.unwrap_or_default()
         };
         let (user, password) = (required("POSTGRES_USER"), required("POSTGRES_PASSWORD"));
         let database = required("POSTGRES_DB");
         PgConnectOptions::new_without_pgpass()
-            .host(&self.text("AR3MIS_DATABASE_HOST").unwrap_or_else(|| "127.0.0.1".into()))
+            .host(
+                &self
+                    .text("AR3MIS_DATABASE_HOST")
+                    .unwrap_or_else(|| "127.0.0.1".into()),
+            )
             .port(self.parse("AR3MIS_DATABASE_PORT", 5432))
             .username(&user)
             .password(&password)
@@ -345,11 +399,17 @@ impl Reader<'_> {
     fn base_url(&mut self, name: &str) -> Option<Url> {
         let text = self.text(name)?;
         match Url::parse(&text) {
-            Ok(url) if matches!(url.scheme(), "http" | "https") && url.path() == "/" && url.query().is_none() => {
+            Ok(url)
+                if matches!(url.scheme(), "http" | "https")
+                    && url.path() == "/"
+                    && url.query().is_none() =>
+            {
                 Some(url)
             }
             _ => {
-                self.problem(format!("{name} must look like https://cloud.example.com, without a path"));
+                self.problem(format!(
+                    "{name} must look like https://cloud.example.com, without a path"
+                ));
                 None
             }
         }
@@ -358,7 +418,11 @@ impl Reader<'_> {
     fn origins(&mut self, name: &str) -> Vec<String> {
         let text = self.text(name).unwrap_or_default();
         let mut origins = Vec::new();
-        for entry in text.split(',').map(str::trim).filter(|entry| !entry.is_empty()) {
+        for entry in text
+            .split(',')
+            .map(str::trim)
+            .filter(|entry| !entry.is_empty())
+        {
             match Url::parse(entry) {
                 Ok(url) if matches!(url.scheme(), "http" | "https") && url.path() == "/" => {
                     origins.push(url.origin().ascii_serialization());
@@ -373,7 +437,11 @@ impl Reader<'_> {
 
     fn smtp(&mut self, has_public_url: bool) -> Option<SmtpConfig> {
         let host = self.text("AR3MIS_SMTP_HOST")?;
-        let choices = [("starttls", SmtpTls::StartTls), ("tls", SmtpTls::Tls), ("none", SmtpTls::None)];
+        let choices = [
+            ("starttls", SmtpTls::StartTls),
+            ("tls", SmtpTls::Tls),
+            ("none", SmtpTls::None),
+        ];
         let tls = self.choice("AR3MIS_SMTP_TLS", &choices, SmtpTls::StartTls);
         let port = self.parse(
             "AR3MIS_SMTP_PORT",
@@ -383,7 +451,10 @@ impl Reader<'_> {
                 SmtpTls::None => 25,
             },
         );
-        let credentials = match (self.text("AR3MIS_SMTP_USERNAME"), self.raw("AR3MIS_SMTP_PASSWORD")) {
+        let credentials = match (
+            self.text("AR3MIS_SMTP_USERNAME"),
+            self.raw("AR3MIS_SMTP_PASSWORD"),
+        ) {
             (Some(username), Some(password)) => Some((username, password)),
             (None, None) => None,
             _ => {
@@ -392,13 +463,25 @@ impl Reader<'_> {
             }
         };
         if !has_public_url {
-            self.problem("AR3MIS_PUBLIC_BASE_URL must be set for the links in password recovery emails");
+            self.problem(
+                "AR3MIS_PUBLIC_BASE_URL must be set for the links in password recovery emails",
+            );
         }
-        let from = self.text("AR3MIS_SMTP_FROM").and_then(|from| from.parse().ok());
+        let from = self
+            .text("AR3MIS_SMTP_FROM")
+            .and_then(|from| from.parse().ok());
         if from.is_none() {
-            self.problem("AR3MIS_SMTP_FROM must be an address like Ar3mis Cloud <cloud@example.com>");
+            self.problem(
+                "AR3MIS_SMTP_FROM must be an address like Ar3mis Cloud <cloud@example.com>",
+            );
         }
-        Some(SmtpConfig { host, port, tls, credentials, from: from? })
+        Some(SmtpConfig {
+            host,
+            port,
+            tls,
+            credentials,
+            from: from?,
+        })
     }
 }
 
@@ -417,7 +500,10 @@ mod tests {
 
     fn read(extra: &[(&str, &str)]) -> Result<Config, ConfigError> {
         let mut values: HashMap<&str, &str> = HashMap::from([
-            ("AR3MIS_DATABASE_URL", "postgresql://user:secret-password@db/name"),
+            (
+                "AR3MIS_DATABASE_URL",
+                "postgresql://user:secret-password@db/name",
+            ),
             ("AR3MIS_JWT_SECRET", SECRET),
             ("AR3MIS_STORAGE_ROOT", "/data"),
         ]);
@@ -426,7 +512,10 @@ mod tests {
     }
 
     fn problems(extra: &[(&str, &str)]) -> String {
-        read(extra).err().expect("configuration should be refused").to_string()
+        read(extra)
+            .err()
+            .expect("configuration should be refused")
+            .to_string()
     }
 
     #[test]
@@ -446,18 +535,35 @@ mod tests {
     #[test]
     fn everything_missing_is_reported_at_once_without_values() {
         let error = Config::read(|_| None).err().unwrap().to_string();
-        for name in ["POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB", "AR3MIS_JWT_SECRET", "AR3MIS_STORAGE_ROOT"] {
+        for name in [
+            "POSTGRES_USER",
+            "POSTGRES_PASSWORD",
+            "POSTGRES_DB",
+            "AR3MIS_JWT_SECRET",
+            "AR3MIS_STORAGE_ROOT",
+        ] {
             assert!(error.contains(name), "{name} missing in:\n{error}");
         }
-        let error = problems(&[("AR3MIS_DATABASE_URL", "nonsense secret-password"), ("AR3MIS_PORT", "secret-port")]);
+        let error = problems(&[
+            ("AR3MIS_DATABASE_URL", "nonsense secret-password"),
+            ("AR3MIS_PORT", "secret-port"),
+        ]);
         assert!(error.contains("AR3MIS_DATABASE_URL") && error.contains("AR3MIS_PORT"));
         assert!(!error.contains("secret"), "{error}");
     }
 
     #[test]
     fn placeholders_and_weak_secrets_are_refused() {
-        for secret in ["", "short", "<paste the output of openssl rand -hex 32>", "change-me-change-me-change-me-change-me"] {
-            assert!(problems(&[("AR3MIS_JWT_SECRET", secret)]).contains("AR3MIS_JWT_SECRET"), "{secret}");
+        for secret in [
+            "",
+            "short",
+            "<paste the output of openssl rand -hex 32>",
+            "change-me-change-me-change-me-change-me",
+        ] {
+            assert!(
+                problems(&[("AR3MIS_JWT_SECRET", secret)]).contains("AR3MIS_JWT_SECRET"),
+                "{secret}"
+            );
         }
     }
 
@@ -479,12 +585,26 @@ mod tests {
     #[test]
     fn ranges_and_choices() {
         assert!(problems(&[("AR3MIS_UPLOAD_CHUNK_SIZE_MB", "0")]).contains("between 1 and 256"));
-        assert!(problems(&[("AR3MIS_REGISTRATION_ENABLED", "maybe")]).contains("one of: true, false"));
+        assert!(
+            problems(&[("AR3MIS_REGISTRATION_ENABLED", "maybe")]).contains("one of: true, false")
+        );
         assert!(problems(&[("AR3MIS_STORAGE_ROOT", "relative/path")]).contains("absolute path"));
-        assert!(read(&[("AR3MIS_TRASH_RETENTION_DAYS", "0")]).unwrap().trash_retention_days.is_none());
-        let config = read(&[("AR3MIS_CORS_ALLOW_ORIGINS", "http://127.0.0.1:8080, https://a.example/")]).unwrap();
-        assert_eq!(config.allowed_origins, ["http://127.0.0.1:8080", "https://a.example"]);
-        assert!(problems(&[("AR3MIS_CORS_ALLOW_ORIGINS", "*")]).contains("AR3MIS_CORS_ALLOW_ORIGINS"));
+        assert!(read(&[("AR3MIS_TRASH_RETENTION_DAYS", "0")])
+            .unwrap()
+            .trash_retention_days
+            .is_none());
+        let config = read(&[(
+            "AR3MIS_CORS_ALLOW_ORIGINS",
+            "http://127.0.0.1:8080, https://a.example/",
+        )])
+        .unwrap();
+        assert_eq!(
+            config.allowed_origins,
+            ["http://127.0.0.1:8080", "https://a.example"]
+        );
+        assert!(
+            problems(&[("AR3MIS_CORS_ALLOW_ORIGINS", "*")]).contains("AR3MIS_CORS_ALLOW_ORIGINS")
+        );
     }
 
     #[test]
@@ -502,8 +622,15 @@ mod tests {
 
     #[test]
     fn mail_needs_a_sender_and_a_public_address() {
-        let error = problems(&[("AR3MIS_SMTP_HOST", "mail.example"), ("AR3MIS_SMTP_USERNAME", "me")]);
-        for name in ["AR3MIS_SMTP_FROM", "AR3MIS_PUBLIC_BASE_URL", "AR3MIS_SMTP_PASSWORD"] {
+        let error = problems(&[
+            ("AR3MIS_SMTP_HOST", "mail.example"),
+            ("AR3MIS_SMTP_USERNAME", "me"),
+        ]);
+        for name in [
+            "AR3MIS_SMTP_FROM",
+            "AR3MIS_PUBLIC_BASE_URL",
+            "AR3MIS_SMTP_PASSWORD",
+        ] {
             assert!(error.contains(name), "{name} missing in:\n{error}");
         }
         let config = read(&[
@@ -518,6 +645,9 @@ mod tests {
     #[test]
     fn stale_and_misspelled_variables_are_found() {
         let names = ["AR3MIS_JWT_ALGORITHM", "AR3MIS_PORT", "PATH", "AR3MIS_PROT"];
-        assert_eq!(unknown_variables(names.iter().map(|n| n.to_string())), ["AR3MIS_JWT_ALGORITHM", "AR3MIS_PROT"]);
+        assert_eq!(
+            unknown_variables(names.iter().map(|n| n.to_string())),
+            ["AR3MIS_JWT_ALGORITHM", "AR3MIS_PROT"]
+        );
     }
 }

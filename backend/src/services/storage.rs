@@ -90,7 +90,10 @@ impl Storage {
         if !root.is_dir() {
             return Err(io::Error::new(
                 ErrorKind::NotFound,
-                format!("{} does not exist or is not a directory. Is the disk mounted?", root.display()),
+                format!(
+                    "{} does not exist or is not a directory. Is the disk mounted?",
+                    root.display()
+                ),
             ));
         }
         Ok(Self(Arc::new(Inner {
@@ -121,15 +124,24 @@ impl Storage {
     pub fn object_path(&self, owner_id: i64, storage_key: &str) -> io::Result<PathBuf> {
         let safe = !storage_key.is_empty()
             && storage_key.len() <= 200
-            && storage_key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+            && storage_key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
         if !safe {
-            return Err(io::Error::new(ErrorKind::InvalidInput, "a storage key has an invalid format"));
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "a storage key has an invalid format",
+            ));
         }
         Ok(self.files_dir(owner_id).join(storage_key))
     }
 
     fn files_dir(&self, owner_id: i64) -> PathBuf {
-        self.0.root.join(USERS_DIR).join(owner_id.to_string()).join("files")
+        self.0
+            .root
+            .join(USERS_DIR)
+            .join(owner_id.to_string())
+            .join("files")
     }
 
     fn upload_dir(&self, upload_id: Uuid) -> PathBuf {
@@ -139,12 +151,20 @@ impl Storage {
     // Limits --------------------------------------------------------------------------
 
     pub async fn chunk_permit(&self) -> io::Result<OwnedSemaphorePermit> {
-        self.0.chunk_permits.clone().acquire_owned().await.map_err(io::Error::other)
+        self.0
+            .chunk_permits
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(io::Error::other)
     }
 
     /// `None` if it takes longer than `patience`.
     pub async fn assembly_permit(&self, patience: Duration) -> Option<OwnedSemaphorePermit> {
-        tokio::time::timeout(patience, self.0.assembly_permits.clone().acquire_owned()).await.ok()?.ok()
+        tokio::time::timeout(patience, self.0.assembly_permits.clone().acquire_owned())
+            .await
+            .ok()?
+            .ok()
     }
 
     /// Bytes that can still be stored without using up the reserve.
@@ -175,7 +195,8 @@ impl Storage {
         let uploads = self.0.root.join(UPLOADS_DIR);
         blocking(move || ensure_dir(&uploads, &upload_id.to_string())).await?;
 
-        let temporary = TemporaryFile(dir.join(format!("{number}.{}.tmp", Uuid::new_v4().simple())));
+        let temporary =
+            TemporaryFile(dir.join(format!("{number}.{}.tmp", Uuid::new_v4().simple())));
         let file = tokio::fs::File::create(&temporary.0).await?;
         let mut writer = tokio::io::BufWriter::with_capacity(256 * 1024, file);
         let mut hasher = Sha256::new();
@@ -218,7 +239,11 @@ impl Storage {
         blocking(move || {
             let mut uploads = Vec::new();
             for entry in std::fs::read_dir(dir)? {
-                if let Some(id) = entry?.file_name().to_str().and_then(|name| name.parse().ok()) {
+                if let Some(id) = entry?
+                    .file_name()
+                    .to_str()
+                    .and_then(|name| name.parse().ok())
+                {
                     uploads.push(id);
                 }
             }
@@ -253,7 +278,8 @@ impl Storage {
             let mut damaged = Vec::new();
             let mut buffer = vec![0u8; 1024 * 1024];
             for chunk in &chunks {
-                let mut input = match File::open(upload_dir.join(format!("{}.part", chunk.number))) {
+                let mut input = match File::open(upload_dir.join(format!("{}.part", chunk.number)))
+                {
                     Ok(file) => file,
                     Err(error) if error.kind() == ErrorKind::NotFound => {
                         damaged.push(chunk.number);
@@ -288,7 +314,11 @@ impl Storage {
             if output.metadata()?.len() != expected {
                 return Err(io::Error::other("the disk did not store the whole file").into());
             }
-            Ok(ReceivedFile { temporary, destination, sha256: format!("{:x}", whole.finalize()) })
+            Ok(ReceivedFile {
+                temporary,
+                destination,
+                sha256: format!("{:x}", whole.finalize()),
+            })
         });
         task.await.map_err(io::Error::other)?
     }
@@ -301,7 +331,10 @@ impl Storage {
             let mut objects = Vec::new();
             for user in std::fs::read_dir(users)? {
                 let user = user?;
-                let Some(owner_id) = user.file_name().to_str().and_then(|name| name.parse().ok()) else { continue };
+                let Some(owner_id) = user.file_name().to_str().and_then(|name| name.parse().ok())
+                else {
+                    continue;
+                };
                 let files = match std::fs::read_dir(user.path().join("files")) {
                     Ok(files) => files,
                     Err(error) if error.kind() == ErrorKind::NotFound => continue,
@@ -346,7 +379,8 @@ impl Storage {
     }
 
     fn staging_path(&self, owner_id: i64, storage_key: &str) -> PathBuf {
-        self.files_dir(owner_id).join(format!(".{storage_key}.staging"))
+        self.files_dir(owner_id)
+            .join(format!(".{storage_key}.staging"))
     }
 
     /// Also removes what an interrupted upload left under this key. Succeeds if there is
@@ -420,7 +454,11 @@ impl ReceivedFile {
     pub async fn publish(self) -> io::Result<()> {
         blocking(move || {
             std::fs::rename(&self.temporary.0, &self.destination)?;
-            sync_dir(self.destination.parent().expect("destinations are inside a directory"))
+            sync_dir(
+                self.destination
+                    .parent()
+                    .expect("destinations are inside a directory"),
+            )
         })
         .await
     }
@@ -458,8 +496,12 @@ fn ignore_missing(result: io::Result<()>) -> io::Result<()> {
     }
 }
 
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> io::Result<T> + Send + 'static) -> io::Result<T> {
-    tokio::task::spawn_blocking(work).await.map_err(io::Error::other)?
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(io::Error::other)?
 }
 
 #[cfg(test)]
@@ -477,19 +519,38 @@ mod tests {
     }
 
     fn body(parts: &[&'static [u8]]) -> impl Stream<Item = Result<Bytes, Infallible>> + Unpin {
-        futures_util::stream::iter(parts.iter().map(|part| Ok(Bytes::from_static(part))).collect::<Vec<_>>())
+        futures_util::stream::iter(
+            parts
+                .iter()
+                .map(|part| Ok(Bytes::from_static(part)))
+                .collect::<Vec<_>>(),
+        )
     }
 
-    async fn store(storage: &Storage, upload: Uuid, number: i64, data: &'static [u8]) -> StoredChunk {
-        let chunk = storage.receive_chunk(upload, number, data.len() as u64, &mut body(&[data])).await.unwrap();
+    async fn store(
+        storage: &Storage,
+        upload: Uuid,
+        number: i64,
+        data: &'static [u8],
+    ) -> StoredChunk {
+        let chunk = storage
+            .receive_chunk(upload, number, data.len() as u64, &mut body(&[data]))
+            .await
+            .unwrap();
         let sha256 = chunk.sha256.clone();
         chunk.publish().await.unwrap();
-        StoredChunk { number, size: data.len() as u64, sha256 }
+        StoredChunk {
+            number,
+            size: data.len() as u64,
+            sha256,
+        }
     }
 
     fn names(dir: &Path) -> Vec<String> {
-        let mut names: Vec<_> =
-            std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
         names.sort();
         names
     }
@@ -501,8 +562,14 @@ mod tests {
         let second = store(&storage, upload, 2, b"world").await;
         let first = store(&storage, upload, 1, b"hello ").await;
 
-        let staged = storage.assemble(upload, vec![first, second], OWNER, "key").await.unwrap();
-        assert_eq!(staged.sha256, format!("{:x}", Sha256::digest(b"hello world")));
+        let staged = storage
+            .assemble(upload, vec![first, second], OWNER, "key")
+            .await
+            .unwrap();
+        assert_eq!(
+            staged.sha256,
+            format!("{:x}", Sha256::digest(b"hello world"))
+        );
         let path = storage.object_path(OWNER, "key").unwrap();
         assert!(!path.exists(), "visible before it was published");
         staged.publish().await.unwrap();
@@ -522,13 +589,28 @@ mod tests {
         let (_dir, storage) = storage();
         let upload = Uuid::new_v4();
         let mut long = body(&[b"abc", b"def"]);
-        assert!(matches!(storage.receive_chunk(upload, 1, 5, &mut long).await, Err(ReceiveError::TooLong)));
+        assert!(matches!(
+            storage.receive_chunk(upload, 1, 5, &mut long).await,
+            Err(ReceiveError::TooLong)
+        ));
         let mut short = body(&[b"abc"]);
-        assert!(matches!(storage.receive_chunk(upload, 1, 5, &mut short).await, Err(ReceiveError::TooShort(3))));
-        let mut broken = futures_util::stream::iter([Ok(Bytes::from_static(b"abc")), Err("connection reset")]);
-        assert!(matches!(storage.receive_chunk(upload, 1, 5, &mut broken).await, Err(ReceiveError::Interrupted)));
+        assert!(matches!(
+            storage.receive_chunk(upload, 1, 5, &mut short).await,
+            Err(ReceiveError::TooShort(3))
+        ));
+        let mut broken =
+            futures_util::stream::iter([Ok(Bytes::from_static(b"abc")), Err("connection reset")]);
+        assert!(matches!(
+            storage.receive_chunk(upload, 1, 5, &mut broken).await,
+            Err(ReceiveError::Interrupted)
+        ));
         // Received completely, but never published.
-        drop(storage.receive_chunk(upload, 1, 3, &mut body(&[b"abc"])).await.unwrap());
+        drop(
+            storage
+                .receive_chunk(upload, 1, 3, &mut body(&[b"abc"]))
+                .await
+                .unwrap(),
+        );
         assert!(names(&storage.upload_dir(upload)).is_empty());
     }
 
@@ -553,16 +635,32 @@ mod tests {
     #[tokio::test]
     async fn empty_file() {
         let (_dir, storage) = storage();
-        let staged = storage.assemble(Uuid::new_v4(), vec![], OWNER, "empty").await.unwrap();
-        assert_eq!(staged.sha256, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        let staged = storage
+            .assemble(Uuid::new_v4(), vec![], OWNER, "empty")
+            .await
+            .unwrap();
+        assert_eq!(
+            staged.sha256,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
         staged.publish().await.unwrap();
-        assert_eq!(storage.object_path(OWNER, "empty").unwrap().metadata().unwrap().len(), 0);
+        assert_eq!(
+            storage
+                .object_path(OWNER, "empty")
+                .unwrap()
+                .metadata()
+                .unwrap()
+                .len(),
+            0
+        );
     }
 
     #[test]
     fn keys_cannot_leave_the_directory() {
         let (_dir, storage) = storage();
-        assert!(storage.object_path(1, "0b1c2d3e-aaaa-bbbb-cccc-0123456789ab").is_ok());
+        assert!(storage
+            .object_path(1, "0b1c2d3e-aaaa-bbbb-cccc-0123456789ab")
+            .is_ok());
         for key in ["", "..", "../../etc/passwd", "a/b", ".hidden", "nul\0", "ü"] {
             assert!(storage.object_path(1, key).is_err(), "{key:?}");
         }
@@ -575,7 +673,10 @@ mod tests {
         assert!(!dir.path().join("missing").exists());
 
         let storage = Storage::open(dir.path(), 0, 1).unwrap();
-        assert!(names(dir.path()).is_empty(), "looking must not change anything");
+        assert!(
+            names(dir.path()).is_empty(),
+            "looking must not change anything"
+        );
         storage.prepare().unwrap();
         storage.write_marker("id").unwrap();
         assert_eq!(storage.read_marker().unwrap().as_deref(), Some("id"));
@@ -591,8 +692,14 @@ mod tests {
         }
         *storage.0.last_probe.lock().await = None;
         assert!(!storage.is_writable().await);
-        assert!(storage.receive_chunk(Uuid::new_v4(), 1, 3, &mut body(&[b"abc"])).await.is_err());
-        assert!(storage.assemble(Uuid::new_v4(), vec![], OWNER, "key").await.is_err());
+        assert!(storage
+            .receive_chunk(Uuid::new_v4(), 1, 3, &mut body(&[b"abc"]))
+            .await
+            .is_err());
+        assert!(storage
+            .assemble(Uuid::new_v4(), vec![], OWNER, "key")
+            .await
+            .is_err());
         assert!(names(dir.path()).is_empty());
     }
 }

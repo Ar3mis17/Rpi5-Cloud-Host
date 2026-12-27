@@ -35,7 +35,11 @@ impl Mailer {
         if let Some((username, password)) = &smtp.credentials {
             builder = builder.credentials(Credentials::new(username.clone(), password.clone()));
         }
-        Ok(Some(Self { transport: builder.build(), from: smtp.from.clone(), base_url: base_url.clone() }))
+        Ok(Some(Self {
+            transport: builder.build(),
+            from: smtp.from.clone(),
+            base_url: base_url.clone(),
+        }))
     }
 
     /// Whether the mail server currently answers and accepts our login.
@@ -59,7 +63,12 @@ impl Mailer {
         let link = reset_link(&self.base_url, token);
         let message = Message::builder()
             .from(self.from.clone())
-            .to(Mailbox::new(None, email.parse().context("the address of the account is not valid")?))
+            .to(Mailbox::new(
+                None,
+                email
+                    .parse()
+                    .context("the address of the account is not valid")?,
+            ))
             .subject("Reset your Ar3mis Cloud password")
             .header(ContentType::TEXT_PLAIN)
             .body(format!(
@@ -73,7 +82,10 @@ impl Mailer {
                  The link works once. If you did not ask for this, ignore this email.\n\
                  Your password has not been changed.\n"
             ))?;
-        self.transport.send(message).await.context("the mail server did not accept the message")?;
+        self.transport
+            .send(message)
+            .await
+            .context("the mail server did not accept the message")?;
         Ok(())
     }
 }
@@ -92,6 +104,9 @@ mod tests {
     #[test]
     fn link() {
         let base = "https://cloud.example.com".parse().unwrap();
-        assert_eq!(super::reset_link(&base, "abc-_1"), "https://cloud.example.com/reset-password#token=abc-_1");
+        assert_eq!(
+            super::reset_link(&base, "abc-_1"),
+            "https://cloud.example.com/reset-password#token=abc-_1"
+        );
     }
 }

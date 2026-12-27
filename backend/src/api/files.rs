@@ -10,8 +10,8 @@ use axum::{
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use serde::Deserialize;
 use shared::{
-    error_code, CreateFolderRequest, FileEntry, FolderListing, NameConflict, PaginatedResponse, StorageQuota,
-    UpdateFileRequest,
+    error_code, CreateFolderRequest, FileEntry, FolderListing, NameConflict, PaginatedResponse,
+    StorageQuota, UpdateFileRequest,
 };
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
@@ -32,12 +32,17 @@ pub struct PageQuery {
 
 impl PageQuery {
     pub fn checked(&self) -> AppResult<Page> {
-        let page = Page { number: self.page.unwrap_or(1), size: self.page_size.unwrap_or(50) };
+        let page = Page {
+            number: self.page.unwrap_or(1),
+            size: self.page_size.unwrap_or(50),
+        };
         if !(1..=1_000_000).contains(&page.number) {
             return Err(AppError::bad_request("page must be 1 or higher."));
         }
         if !(1..=200).contains(&page.size) {
-            return Err(AppError::bad_request("page_size must be between 1 and 200."));
+            return Err(AppError::bad_request(
+                "page_size must be between 1 and 200.",
+            ));
         }
         Ok(page)
     }
@@ -59,22 +64,37 @@ pub async fn list(
     current: CurrentUser,
     Query(query): Query<ListQuery>,
 ) -> AppResult<Json<FolderListing>> {
-    let page = PageQuery { page: query.page, page_size: query.page_size }.checked()?;
+    let page = PageQuery {
+        page: query.page,
+        page_size: query.page_size,
+    }
+    .checked()?;
     let mut connection = state.pool.acquire().await?;
     let breadcrumbs = match query.parent_id {
         Some(folder_id) => tree::breadcrumbs(&mut connection, current.id(), folder_id).await?,
         None => Vec::new(),
     };
-    let (items, total) =
-        tree::children(&mut connection, current.id(), query.parent_id, query.folders_only, &page).await?;
+    let (items, total) = tree::children(
+        &mut connection,
+        current.id(),
+        query.parent_id,
+        query.folders_only,
+        &page,
+    )
+    .await?;
     Ok(Json(FolderListing {
         breadcrumbs,
         page: PaginatedResponse::new(items, total, page.number, page.size),
     }))
 }
 
-pub async fn quota(State(state): State<AppState>, current: CurrentUser) -> AppResult<Json<StorageQuota>> {
-    Ok(Json(tree::quota(&mut *state.pool.acquire().await?, current.id()).await?))
+pub async fn quota(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> AppResult<Json<StorageQuota>> {
+    Ok(Json(
+        tree::quota(&mut *state.pool.acquire().await?, current.id()).await?,
+    ))
 }
 
 pub async fn create_folder(
@@ -85,9 +105,14 @@ pub async fn create_folder(
     let mut transaction = state.pool.begin().await?;
     tree::lock(&mut transaction, current.id()).await?;
     tree::require_folder(&mut transaction, current.id(), request.parent_id).await?;
-    let name =
-        tree::resolve_name(&mut transaction, current.id(), request.parent_id, &request.name, NameConflict::Fail)
-            .await?;
+    let name = tree::resolve_name(
+        &mut transaction,
+        current.id(),
+        request.parent_id,
+        &request.name,
+        NameConflict::Fail,
+    )
+    .await?;
     let id = tree::insert_folder(&mut transaction, current.id(), request.parent_id, &name).await?;
     let entry = tree::entry(&mut transaction, current.id(), id).await?;
     transaction.commit().await?;
@@ -99,7 +124,9 @@ pub async fn get(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<Json<FileEntry>> {
-    Ok(Json(tree::entry(&mut *state.pool.acquire().await?, current.id(), id).await?))
+    Ok(Json(
+        tree::entry(&mut *state.pool.acquire().await?, current.id(), id).await?,
+    ))
 }
 
 /// Renames, moves or both.
@@ -129,7 +156,14 @@ pub async fn update(
             }
         }
     }
-    tree::resolve_name(&mut transaction, owner_id, parent_id, &name, NameConflict::Fail).await?;
+    tree::resolve_name(
+        &mut transaction,
+        owner_id,
+        parent_id,
+        &name,
+        NameConflict::Fail,
+    )
+    .await?;
     tree::relocate(&mut transaction, owner_id, id, parent_id, &name).await?;
     let entry = tree::entry(&mut transaction, owner_id, id).await?;
     transaction.commit().await?;
@@ -180,8 +214,13 @@ pub struct StoredFile {
 /// Streams a file that the caller is allowed to read. Supports HEAD and byte ranges, so
 /// browsers can continue interrupted downloads.
 pub async fn send(state: &AppState, file: StoredFile, request: Request) -> AppResult<Response> {
-    let path = state.storage.object_path(file.owner_id, &file.storage_key)?;
-    let size_on_disk = state.storage.object_size(file.owner_id, &file.storage_key).await?;
+    let path = state
+        .storage
+        .object_path(file.owner_id, &file.storage_key)?;
+    let size_on_disk = state
+        .storage
+        .object_size(file.owner_id, &file.storage_key)
+        .await?;
     if size_on_disk != Some(file.size_bytes as u64) {
         // An incomplete file must not look like a successful download.
         tracing::error!(
@@ -197,8 +236,13 @@ pub async fn send(state: &AppState, file: StoredFile, request: Request) -> AppRe
         ));
     }
 
-    let mime = file.mime_type.parse().unwrap_or(mime_guess::mime::APPLICATION_OCTET_STREAM);
-    let Ok(response) = ServeFile::new_with_mime(&path, &mime).oneshot(request).await;
+    let mime = file
+        .mime_type
+        .parse()
+        .unwrap_or(mime_guess::mime::APPLICATION_OCTET_STREAM);
+    let Ok(response) = ServeFile::new_with_mime(&path, &mime)
+        .oneshot(request)
+        .await;
     let mut response = response.map(Body::new);
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_DISPOSITION, attachment(&file.name));
@@ -230,9 +274,18 @@ const ESCAPED: &AsciiSet = &NON_ALPHANUMERIC
 fn attachment(name: &str) -> HeaderValue {
     let plain: String = name
         .chars()
-        .map(|c| if c.is_ascii_graphic() && !matches!(c, '"' | '\\' | '%') || c == ' ' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_graphic() && !matches!(c, '"' | '\\' | '%') || c == ' ' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
-    let value = format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{}", utf8_percent_encode(name, ESCAPED));
+    let value = format!(
+        "attachment; filename=\"{plain}\"; filename*=UTF-8''{}",
+        utf8_percent_encode(name, ESCAPED)
+    );
     HeaderValue::try_from(value).unwrap_or_else(|_| HeaderValue::from_static("attachment"))
 }
 
@@ -242,7 +295,10 @@ mod tests {
 
     #[test]
     fn download_names() {
-        assert_eq!(attachment("report.pdf"), "attachment; filename=\"report.pdf\"; filename*=UTF-8''report.pdf");
+        assert_eq!(
+            attachment("report.pdf"),
+            "attachment; filename=\"report.pdf\"; filename*=UTF-8''report.pdf"
+        );
         assert_eq!(
             attachment("हिंदी \"a\"; b%.txt"),
             "attachment; filename=\"_____ _a_; b_.txt\"; \

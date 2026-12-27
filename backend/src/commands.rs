@@ -28,7 +28,11 @@ use crate::{
 const GIB: i64 = 1024 * 1024 * 1024;
 
 #[derive(Parser)]
-#[command(name = "ar3mis-cloud", version, about = "Ar3mis Cloud, self-hosted cloud storage")]
+#[command(
+    name = "ar3mis-cloud",
+    version,
+    about = "Ar3mis Cloud, self-hosted cloud storage"
+)]
 #[command(after_help = "All settings come from environment variables, see backend/.env.example.")]
 pub struct Cli {
     #[command(subcommand)]
@@ -89,7 +93,9 @@ pub async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     if let Command::Serve = cli.command {
         log_to_stdout(&config);
         for name in unknown_variables(std::env::vars().map(|(name, _)| name)) {
-            tracing::warn!("{name} is set, but there is no such setting. See backend/.env.example.");
+            tracing::warn!(
+                "{name} is set, but there is no such setting. See backend/.env.example."
+            );
         }
         server::serve(config).await?;
         return Ok(ExitCode::SUCCESS);
@@ -98,7 +104,10 @@ pub async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         return healthcheck(&config).await;
     }
 
-    tracing_subscriber::fmt().with_env_filter(EnvFilter::new("warn")).with_writer(std::io::stderr).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::new("warn"))
+        .with_writer(std::io::stderr)
+        .init();
     let pool = db::pool(&config);
     db::wait_until_ready(&pool, Duration::from_secs(10)).await?;
     match cli.command {
@@ -107,10 +116,17 @@ pub async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             db::migrate(&pool).await?;
             println!("The database is up to date.");
         }
-        Command::UpgradeLegacy { apply, verify_checksums } => {
+        Command::UpgradeLegacy {
+            apply,
+            verify_checksums,
+        } => {
             return legacy::upgrade(&config, &pool, apply, verify_checksums).await;
         }
-        Command::CreateUser { username, email, quota_gb } => {
+        Command::CreateUser {
+            username,
+            email,
+            quota_gb,
+        } => {
             db::migrate(&pool).await?;
             create_user(config, pool, username, email, quota_gb).await?;
         }
@@ -144,7 +160,12 @@ fn log_to_stdout(config: &Config) {
     let filter = EnvFilter::new(format!("{},sqlx::postgres::notice=warn", config.log_filter));
     let builder = tracing_subscriber::fmt().with_env_filter(filter);
     if config.log_json {
-        builder.json().flatten_event(true).with_current_span(true).with_span_list(false).init();
+        builder
+            .json()
+            .flatten_event(true)
+            .with_current_span(true)
+            .with_span_list(false)
+            .init();
     } else {
         builder.with_ansi(std::io::stdout().is_terminal()).init();
     }
@@ -168,20 +189,36 @@ async fn create_user(
         std::io::stdin().lock().read_line(&mut line)?;
         line.trim_end_matches(['\r', '\n']).to_string()
     };
-    let request = RegisterRequest { username, email, password };
+    let request = RegisterRequest {
+        username,
+        email,
+        password,
+    };
     request.validate()?;
 
     let quota_bytes = quota_gb.map_or(config.default_quota_bytes, |quota| quota * GIB);
-    let hash = crate::auth_utils::Passwords::new()?.hash(request.password).await?;
+    let hash = crate::auth_utils::Passwords::new()?
+        .hash(request.password)
+        .await?;
     let mut transaction = pool.begin().await?;
-    let user = accounts::create(&mut transaction, &request.username, &request.email, &hash, quota_bytes).await?;
+    let user = accounts::create(
+        &mut transaction,
+        &request.username,
+        &request.email,
+        &hash,
+        quota_bytes,
+    )
+    .await?;
     transaction.commit().await?;
     println!("Created the account of {} ({}).", user.username, user.email);
     Ok(())
 }
 
 async fn print_reset_link(config: Config, pool: PgPool, email: &str) -> anyhow::Result<()> {
-    let base_url = config.public_base_url.clone().context("set AR3MIS_PUBLIC_BASE_URL to the address of the app")?;
+    let base_url = config
+        .public_base_url
+        .clone()
+        .context("set AR3MIS_PUBLIC_BASE_URL to the address of the app")?;
     let user = accounts::find_by_email(&pool, email)
         .await?
         .with_context(|| format!("there is no account with the address {email}"))?;
@@ -189,7 +226,10 @@ async fn print_reset_link(config: Config, pool: PgPool, email: &str) -> anyhow::
     let state = AppState::new(config, pool, storage)?;
     let token = create_reset_token(&state, user.id).await?;
     println!("{}", reset_link(&base_url, &token));
-    eprintln!("Valid once, for 30 minutes. Give it only to {}.", user.username);
+    eprintln!(
+        "Valid once, for 30 minutes. Give it only to {}.",
+        user.username
+    );
     Ok(())
 }
 
@@ -220,7 +260,12 @@ async fn adopt_storage(config: &Config, pool: &PgPool) -> anyhow::Result<()> {
     .await?;
     let mut found = 0;
     for file in &files {
-        found += usize::from(storage.object_size(file.owner_id, &file.storage_key).await?.is_some());
+        found += usize::from(
+            storage
+                .object_size(file.owner_id, &file.storage_key)
+                .await?
+                .is_some(),
+        );
     }
     if found == 0 && !files.is_empty() {
         bail!(
@@ -231,7 +276,11 @@ async fn adopt_storage(config: &Config, pool: &PgPool) -> anyhow::Result<()> {
     }
     storage.prepare()?;
     storage.write_marker(&server::storage_id(pool).await?)?;
-    println!("{} now belongs to this database. {found} of {} files are there.", storage.root().display(), files.len());
+    println!(
+        "{} now belongs to this database. {found} of {} files are there.",
+        storage.root().display(),
+        files.len()
+    );
     if found < files.len() {
         println!("Run `ar3mis-cloud storage-audit` for a list of the missing ones.");
     }
@@ -260,7 +309,11 @@ impl Audit {
 
 impl std::fmt::Display for Audit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let how = if self.checksums_verified { "size and checksum" } else { "size" };
+        let how = if self.checksums_verified {
+            "size and checksum"
+        } else {
+            "size"
+        };
         writeln!(f, "Checked {how} of {} files.", self.checked)?;
         for (title, entries) in [
             ("Missing on the disk", &self.missing),
@@ -282,10 +335,20 @@ impl std::fmt::Display for Audit {
     }
 }
 
-pub async fn audit(storage: &Storage, pool: &PgPool, verify_checksums: bool) -> anyhow::Result<Audit> {
-    let mut audit = Audit { checksums_verified: verify_checksums, ..Audit::default() };
+pub async fn audit(
+    storage: &Storage,
+    pool: &PgPool,
+    verify_checksums: bool,
+) -> anyhow::Result<Audit> {
+    let mut audit = Audit {
+        checksums_verified: verify_checksums,
+        ..Audit::default()
+    };
     // First the disk: a file that is uploaded in between is then not mistaken for unknown.
-    let on_disk = storage.objects_on_disk().await.context("cannot read the storage directory")?;
+    let on_disk = storage
+        .objects_on_disk()
+        .await
+        .context("cannot read the storage directory")?;
     let files = sqlx::query!(
         r#"SELECT id, owner_id, storage_key AS "storage_key!", size_bytes, checksum FROM files
            WHERE storage_key IS NOT NULL ORDER BY id"#
@@ -301,27 +364,54 @@ pub async fn audit(storage: &Storage, pool: &PgPool, verify_checksums: bool) -> 
 
     for file in &files {
         audit.checked += 1;
-        let label = format!("file {}: users/{}/files/{}", file.id, file.owner_id, file.storage_key);
-        match storage.object_size(file.owner_id, &file.storage_key).await? {
+        let label = format!(
+            "file {}: users/{}/files/{}",
+            file.id, file.owner_id, file.storage_key
+        );
+        match storage
+            .object_size(file.owner_id, &file.storage_key)
+            .await?
+        {
             None => audit.missing.push(label),
             Some(size) if size != file.size_bytes as u64 => {
-                audit.damaged.push(format!("{label} has {size} instead of {} bytes", file.size_bytes));
+                audit.damaged.push(format!(
+                    "{label} has {size} instead of {} bytes",
+                    file.size_bytes
+                ));
             }
             Some(_) => {
                 if let (true, Some(expected)) = (verify_checksums, &file.checksum) {
-                    if storage.object_sha256(file.owner_id, &file.storage_key).await? != *expected {
-                        audit.damaged.push(format!("{label} does not match its checksum"));
+                    if storage
+                        .object_sha256(file.owner_id, &file.storage_key)
+                        .await?
+                        != *expected
+                    {
+                        audit
+                            .damaged
+                            .push(format!("{label} does not match its checksum"));
                     }
                 }
             }
         }
     }
 
-    let known: HashSet<&str> =
-        files.iter().map(|file| file.storage_key.as_str()).chain(waiting.iter().map(String::as_str)).collect();
-    for (owner_id, key) in on_disk.iter().filter(|(_, key)| !known.contains(key.as_str())) {
+    let known: HashSet<&str> = files
+        .iter()
+        .map(|file| file.storage_key.as_str())
+        .chain(waiting.iter().map(String::as_str))
+        .collect();
+    for (owner_id, key) in on_disk
+        .iter()
+        .filter(|(_, key)| !known.contains(key.as_str()))
+    {
         // Gone in the meantime if it was just being deleted.
-        if storage.object_size(*owner_id, key).await.ok().flatten().is_some() {
+        if storage
+            .object_size(*owner_id, key)
+            .await
+            .ok()
+            .flatten()
+            .is_some()
+        {
             audit.unknown.push(format!("users/{owner_id}/files/{key}"));
         }
     }
@@ -336,18 +426,27 @@ pub async fn audit(storage: &Storage, pool: &PgPool, verify_checksums: bool) -> 
     .fetch_all(pool)
     .await?;
     for user in wrong {
-        audit.wrong_usage.push(format!("user {}: {} instead of {} bytes", user.user_id, user.used_bytes, user.actual));
+        audit.wrong_usage.push(format!(
+            "user {}: {} instead of {} bytes",
+            user.user_id, user.used_bytes, user.actual
+        ));
     }
     Ok(audit)
 }
 
 /// Asks the running server, for containers that have neither curl nor wget.
 async fn healthcheck(config: &Config) -> anyhow::Result<ExitCode> {
-    let ip = if config.listen.ip().is_unspecified() { IpAddr::from(Ipv4Addr::LOCALHOST) } else { config.listen.ip() };
+    let ip = if config.listen.ip().is_unspecified() {
+        IpAddr::from(Ipv4Addr::LOCALHOST)
+    } else {
+        config.listen.ip()
+    };
     let address = SocketAddr::new(ip, config.listen.port());
     let response = tokio::time::timeout(Duration::from_secs(8), async {
         let mut stream = tokio::net::TcpStream::connect(address).await?;
-        stream.write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await?;
+        stream
+            .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .await?;
         let mut response = String::new();
         stream.read_to_string(&mut response).await?;
         std::io::Result::Ok(response)
@@ -357,5 +456,9 @@ async fn healthcheck(config: &Config) -> anyhow::Result<ExitCode> {
     .context("the server cannot be reached")?;
     let healthy = response.starts_with("HTTP/1.1 200 ");
     println!("{}", response.split("\r\n\r\n").nth(1).unwrap_or_default());
-    Ok(if healthy { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+    Ok(if healthy {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }

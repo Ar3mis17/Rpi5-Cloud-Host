@@ -39,7 +39,10 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/login", post(accounts::login))
         .route("/auth/forgot-password", post(accounts::forgot_password))
         .route("/auth/reset-password", post(accounts::reset_password))
-        .route_layer(from_fn_with_state(state.clone(), rate_limit::limit_by_address));
+        .route_layer(from_fn_with_state(
+            state.clone(),
+            rate_limit::limit_by_address,
+        ));
 
     // These look at the cookies themselves, because they also have to work when the
     // access token has expired.
@@ -55,15 +58,24 @@ pub fn router(state: AppState) -> Router {
 
     let private = with_session(
         Router::new()
-            .route("/auth/me", get(accounts::me).patch(accounts::update_profile))
+            .route(
+                "/auth/me",
+                get(accounts::me).patch(accounts::update_profile),
+            )
             .route("/auth/change-password", post(accounts::change_password))
-            .route("/auth/sessions", get(accounts::list_sessions).delete(accounts::revoke_other_sessions))
+            .route(
+                "/auth/sessions",
+                get(accounts::list_sessions).delete(accounts::revoke_other_sessions),
+            )
             .route("/auth/sessions/:id", delete(accounts::revoke_session))
             .route("/files", get(files::list))
             .route("/files/folder", post(files::create_folder))
             .route("/files/quota", get(files::quota))
             .route("/files/trash", get(trash::list).delete(trash::empty))
-            .route("/files/:id", get(files::get).patch(files::update).delete(files::delete))
+            .route(
+                "/files/:id",
+                get(files::get).patch(files::update).delete(files::delete),
+            )
             .route("/files/:id/download", get(files::download))
             .route("/files/:id/restore", post(trash::restore))
             .route("/files/:id/permanent", delete(trash::delete_permanently))
@@ -103,11 +115,20 @@ pub fn router(state: AppState) -> Router {
 /// Lets pages of the configured origins use the API, for serving the app separately during
 /// development. Otherwise browsers only allow pages of the same origin.
 fn cors(config: &Config) -> CorsLayer {
-    let origins: Vec<HeaderValue> =
-        config.allowed_origins.iter().filter_map(|origin| origin.parse().ok()).collect();
+    let origins: Vec<HeaderValue> = config
+        .allowed_origins
+        .iter()
+        .filter_map(|origin| origin.parse().ok())
+        .collect();
     CorsLayer::new()
         .allow_origin(origins)
-        .allow_methods([Method::GET, Method::HEAD, Method::POST, Method::PATCH, Method::DELETE])
+        .allow_methods([
+            Method::GET,
+            Method::HEAD,
+            Method::POST,
+            Method::PATCH,
+            Method::DELETE,
+        ])
         .allow_headers([header::CONTENT_TYPE, HeaderName::from_static(CSRF_HEADER)])
         .allow_credentials(true)
 }

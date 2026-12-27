@@ -32,7 +32,11 @@ pub struct RateLimiter {
 
 impl RateLimiter {
     pub fn new(attempts: usize, window: Duration) -> Self {
-        Self { attempts, window, seen: Mutex::new(HashMap::new()) }
+        Self {
+            attempts,
+            window,
+            seen: Mutex::new(HashMap::new()),
+        }
     }
 
     /// Counts one attempt. Refused attempts are not counted, so waiting always helps.
@@ -50,12 +54,22 @@ impl RateLimiter {
     }
 
     fn check_at(&self, key: String, now: Instant) -> Result<(), Duration> {
-        let mut seen = self.seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut seen = self
+            .seen
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if seen.len() >= 1000 && !seen.contains_key(&key) {
-            seen.retain(|_, times| times.back().is_some_and(|last| now.duration_since(*last) < self.window));
+            seen.retain(|_, times| {
+                times
+                    .back()
+                    .is_some_and(|last| now.duration_since(*last) < self.window)
+            });
         }
         let times = seen.entry(key).or_default();
-        while times.front().is_some_and(|first| now.duration_since(*first) >= self.window) {
+        while times
+            .front()
+            .is_some_and(|first| now.duration_since(*first) >= self.window)
+        {
             times.pop_front();
         }
         if times.len() >= self.attempts {
@@ -67,10 +81,16 @@ impl RateLimiter {
 }
 
 /// For everything that can be tried without being signed in.
-pub async fn limit_by_address(State(state): State<AppState>, request: Request, next: Next) -> AppResult<Response> {
+pub async fn limit_by_address(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> AppResult<Response> {
     let (mut parts, body) = request.into_parts();
     let Ok(client) = Client::from_request_parts(&mut parts, &state).await;
-    state.limiter.check(format!("address:{}", network_of(client.ip)))?;
+    state
+        .limiter
+        .check(format!("address:{}", network_of(client.ip)))?;
     Ok(next.run(Request::from_parts(parts, body)).await)
 }
 
@@ -94,7 +114,8 @@ mod tests {
     fn sliding_window_per_key() {
         let limiter = RateLimiter::new(3, Duration::from_secs(60));
         let start = Instant::now();
-        let at = |key: &str, seconds| limiter.check_at(key.into(), start + Duration::from_secs(seconds));
+        let at =
+            |key: &str, seconds| limiter.check_at(key.into(), start + Duration::from_secs(seconds));
         assert!(at("a", 0).is_ok() && at("a", 10).is_ok() && at("a", 20).is_ok());
         assert_eq!(at("a", 30), Err(Duration::from_secs(30)));
         assert!(at("b", 30).is_ok());
@@ -110,7 +131,9 @@ mod tests {
         for index in 0..1000 {
             limiter.check_at(format!("{index}"), start).unwrap();
         }
-        limiter.check_at("late".into(), start + Duration::from_secs(61)).unwrap();
+        limiter
+            .check_at("late".into(), start + Duration::from_secs(61))
+            .unwrap();
         assert_eq!(limiter.seen.lock().unwrap().len(), 1);
     }
 

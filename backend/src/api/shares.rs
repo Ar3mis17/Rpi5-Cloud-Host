@@ -13,8 +13,8 @@ use axum::{
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use shared::{
-    error_code, validation::normalize_email, CreateShareRequest, ReceivedShareResponse, ShareAccess,
-    SharePermission, ShareResponse, SharedFileResponse,
+    error_code, validation::normalize_email, CreateShareRequest, ReceivedShareResponse,
+    ShareAccess, SharePermission, ShareResponse, SharedFileResponse,
 };
 
 use super::files::{send, StoredFile};
@@ -48,10 +48,21 @@ pub async fn create(
     ValidJson(request): ValidJson<CreateShareRequest>,
 ) -> AppResult<(StatusCode, Json<ShareResponse>)> {
     let invalid = |field: &str, message: &str| {
-        AppError::field(StatusCode::UNPROCESSABLE_ENTITY, error_code::VALIDATION_ERROR, field, message)
+        AppError::field(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            error_code::VALIDATION_ERROR,
+            field,
+            message,
+        )
     };
-    if request.expires_at.is_some_and(|expires_at| expires_at <= Utc::now()) {
-        return Err(invalid("expires_at", "The expiry date must be in the future."));
+    if request
+        .expires_at
+        .is_some_and(|expires_at| expires_at <= Utc::now())
+    {
+        return Err(invalid(
+            "expires_at",
+            "The expiry date must be in the future.",
+        ));
     }
     let recipient = match (request.access, &request.recipient_email) {
         (ShareAccess::Recipient, Some(email)) => {
@@ -76,7 +87,10 @@ pub async fn create(
     tree::lock(&mut transaction, current.id()).await?;
     let file = tree::entry(&mut transaction, current.id(), request.file_id).await?;
     if file.is_folder {
-        return Err(invalid("file_id", "Folders cannot be shared. Share the files inside it."));
+        return Err(invalid(
+            "file_id",
+            "Folders cannot be shared. Share the files inside it.",
+        ));
     }
     if let Some((recipient_id, email)) = &recipient {
         let exists = sqlx::query_scalar!(
@@ -231,7 +245,11 @@ struct OpenShare {
 }
 
 /// Finds a share and decides whether the caller may use it.
-async fn authorize(state: &AppState, token: &str, viewer: Option<&CurrentUser>) -> AppResult<OpenShare> {
+async fn authorize(
+    state: &AppState,
+    token: &str,
+    viewer: Option<&CurrentUser>,
+) -> AppResult<OpenShare> {
     let share = sqlx::query!(
         r#"SELECT access AS "access!", recipient_user_id, expires_at,
                   COALESCE(expires_at <= NOW(), false) AS "is_expired!",
@@ -265,7 +283,11 @@ async fn authorize(state: &AppState, token: &str, viewer: Option<&CurrentUser>) 
         }
     }
     if share.is_expired {
-        return Err(AppError::new(StatusCode::GONE, error_code::SHARE_EXPIRED, "This link has expired."));
+        return Err(AppError::new(
+            StatusCode::GONE,
+            error_code::SHARE_EXPIRED,
+            "This link has expired.",
+        ));
     }
     Ok(OpenShare {
         access,

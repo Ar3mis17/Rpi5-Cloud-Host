@@ -76,13 +76,25 @@ impl TokenKeys {
 
     pub fn access_token(&self, session: &Session, lifetime: chrono::Duration) -> AppResult<String> {
         let now = Utc::now();
-        self.sign(session, TokenType::Access, 0, now, (now + lifetime).min(session.expires_at))
+        self.sign(
+            session,
+            TokenType::Access,
+            0,
+            now,
+            (now + lifetime).min(session.expires_at),
+        )
     }
 
     /// The same session state always gives the same token. Two tabs that refresh at the
     /// same moment therefore both end up with the valid one.
     pub fn refresh_token(&self, session: &Session) -> AppResult<String> {
-        self.sign(session, TokenType::Refresh, session.refresh_generation, session.rotated_at, session.expires_at)
+        self.sign(
+            session,
+            TokenType::Refresh,
+            session.refresh_generation,
+            session.rotated_at,
+            session.expires_at,
+        )
     }
 
     fn sign(
@@ -113,7 +125,9 @@ impl TokenKeys {
         match jsonwebtoken::decode::<Claims>(token, &self.decoding, &validation) {
             Ok(data) if data.claims.token_type == expected => Ok(data.claims),
             Ok(_) => Err(TokenError::Invalid),
-            Err(error) if matches!(error.kind(), ErrorKind::ExpiredSignature) => Err(TokenError::Expired),
+            Err(error) if matches!(error.kind(), ErrorKind::ExpiredSignature) => {
+                Err(TokenError::Expired)
+            }
             Err(_) => Err(TokenError::Invalid),
         }
     }
@@ -141,7 +155,9 @@ impl TokenKeys {
 /// 256 random bits for share links and password recovery.
 pub fn random_token() -> AppResult<String> {
     let mut bytes = [0u8; 32];
-    rand::rngs::OsRng.try_fill_bytes(&mut bytes).context("no randomness available")?;
+    rand::rngs::OsRng
+        .try_fill_bytes(&mut bytes)
+        .context("no randomness available")?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
@@ -224,13 +240,20 @@ impl Passwords {
         &self,
         work: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
     ) -> AppResult<T> {
-        let permit = self.permits.clone().acquire_owned().await.context("shutting down")?;
+        let permit = self
+            .permits
+            .clone()
+            .acquire_owned()
+            .await
+            .context("shutting down")?;
         let result = tokio::task::spawn_blocking(move || {
             let result = work();
             drop(permit);
             result
         });
-        Ok(result.await.context("hashing a password was interrupted")??)
+        Ok(result
+            .await
+            .context("hashing a password was interrupted")??)
     }
 }
 
@@ -269,17 +292,33 @@ mod tests {
     fn tokens_only_work_for_their_purpose() {
         let keys = TokenKeys::new("0123456789abcdef0123456789abcdef");
         let session = session(chrono::Duration::days(7));
-        let access = keys.access_token(&session, chrono::Duration::minutes(15)).unwrap();
+        let access = keys
+            .access_token(&session, chrono::Duration::minutes(15))
+            .unwrap();
         let refresh = keys.refresh_token(&session).unwrap();
 
         let claims = keys.verify(&access, TokenType::Access).unwrap();
         assert_eq!((claims.user_id(), claims.sid), (Some(42), 7));
-        assert_eq!(keys.verify(&refresh, TokenType::Refresh).unwrap().generation, 3);
-        assert_eq!(keys.verify(&access, TokenType::Refresh).unwrap_err(), TokenError::Invalid);
-        assert_eq!(keys.verify(&refresh, TokenType::Access).unwrap_err(), TokenError::Invalid);
+        assert_eq!(
+            keys.verify(&refresh, TokenType::Refresh)
+                .unwrap()
+                .generation,
+            3
+        );
+        assert_eq!(
+            keys.verify(&access, TokenType::Refresh).unwrap_err(),
+            TokenError::Invalid
+        );
+        assert_eq!(
+            keys.verify(&refresh, TokenType::Access).unwrap_err(),
+            TokenError::Invalid
+        );
 
         let other = TokenKeys::new("another secret that is also 32 characters");
-        assert_eq!(other.verify(&access, TokenType::Access).unwrap_err(), TokenError::Invalid);
+        assert_eq!(
+            other.verify(&access, TokenType::Access).unwrap_err(),
+            TokenError::Invalid
+        );
         // The refresh token is reproducible, see `refresh_token`.
         assert_eq!(keys.refresh_token(&session).unwrap(), refresh);
     }
@@ -287,16 +326,43 @@ mod tests {
     #[test]
     fn unsigned_and_expired_tokens_are_refused() {
         let keys = TokenKeys::new("0123456789abcdef0123456789abcdef");
-        let expired = keys.access_token(&session(chrono::Duration::days(7)), chrono::Duration::seconds(-1)).unwrap();
-        assert_eq!(keys.verify(&expired, TokenType::Access).unwrap_err(), TokenError::Expired);
+        let expired = keys
+            .access_token(
+                &session(chrono::Duration::days(7)),
+                chrono::Duration::seconds(-1),
+            )
+            .unwrap();
+        assert_eq!(
+            keys.verify(&expired, TokenType::Access).unwrap_err(),
+            TokenError::Expired
+        );
         // An access token never outlives its session.
-        let ended = keys.access_token(&session(chrono::Duration::seconds(-1)), chrono::Duration::hours(1)).unwrap();
-        assert_eq!(keys.verify(&ended, TokenType::Access).unwrap_err(), TokenError::Expired);
+        let ended = keys
+            .access_token(
+                &session(chrono::Duration::seconds(-1)),
+                chrono::Duration::hours(1),
+            )
+            .unwrap();
+        assert_eq!(
+            keys.verify(&ended, TokenType::Access).unwrap_err(),
+            TokenError::Expired
+        );
 
-        let valid = keys.access_token(&session(chrono::Duration::days(7)), chrono::Duration::hours(1)).unwrap();
+        let valid = keys
+            .access_token(
+                &session(chrono::Duration::days(7)),
+                chrono::Duration::hours(1),
+            )
+            .unwrap();
         let payload = valid.split('.').nth(1).unwrap();
-        let unsigned = format!("{}.{payload}.", URL_SAFE_NO_PAD.encode(r#"{"alg":"none","typ":"JWT"}"#));
-        assert_eq!(keys.verify(&unsigned, TokenType::Access).unwrap_err(), TokenError::Invalid);
+        let unsigned = format!(
+            "{}.{payload}.",
+            URL_SAFE_NO_PAD.encode(r#"{"alg":"none","typ":"JWT"}"#)
+        );
+        assert_eq!(
+            keys.verify(&unsigned, TokenType::Access).unwrap_err(),
+            TokenError::Invalid
+        );
     }
 
     #[test]

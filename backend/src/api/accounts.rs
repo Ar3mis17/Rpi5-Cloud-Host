@@ -7,15 +7,15 @@ use axum::{
 };
 use axum_extra::extract::cookie::CookieJar;
 use shared::{
-    error_code, validation::normalize_email, AuthResponse, ChangePasswordRequest, ForgotPasswordRequest,
-    LoginRequest, MessageResponse, RegisterRequest, ResetPasswordRequest, ServerFeatures, SessionInfo,
-    SessionResponse, UpdateProfileRequest, UserResponse,
+    error_code, validation::normalize_email, AuthResponse, ChangePasswordRequest,
+    ForgotPasswordRequest, LoginRequest, MessageResponse, RegisterRequest, ResetPasswordRequest,
+    ServerFeatures, SessionInfo, SessionResponse, UpdateProfileRequest, UserResponse,
 };
 
 use crate::{
     auth_utils::{
-        random_token, sha256_hex, with_session_cookies, without_session_cookies, TokenType, ACCESS_COOKIE,
-        REFRESH_COOKIE,
+        random_token, sha256_hex, with_session_cookies, without_session_cookies, TokenType,
+        ACCESS_COOKIE, REFRESH_COOKIE,
     },
     errors::{AppError, AppResult},
     extract::{Client, Path, ValidJson},
@@ -30,7 +30,10 @@ const RESET_VALID_MINUTES: i64 = 30;
 type SignedIn = (CookieJar, Json<AuthResponse>);
 
 /// Who is signed in, if anybody. The app asks this first whenever it is opened.
-pub async fn session(State(state): State<AppState>, headers: HeaderMap) -> AppResult<Json<SessionInfo>> {
+pub async fn session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> AppResult<Json<SessionInfo>> {
     let features = ServerFeatures {
         registration_enabled: state.config.registration_enabled,
         password_reset_enabled: state.mailer.is_some(),
@@ -61,11 +64,17 @@ pub async fn session(State(state): State<AppState>, headers: HeaderMap) -> AppRe
 /// The session of the refresh cookie, if that session is still alive.
 async fn refreshable_session(state: &AppState, headers: &HeaderMap) -> AppResult<Option<i64>> {
     let jar = CookieJar::from_headers(headers);
-    let claims = jar.get(REFRESH_COOKIE).and_then(|cookie| state.tokens.verify(cookie.value(), TokenType::Refresh).ok());
-    let Some((session_id, user_id)) = claims.and_then(|claims| Some((claims.sid, claims.user_id()?))) else {
+    let claims = jar
+        .get(REFRESH_COOKIE)
+        .and_then(|cookie| state.tokens.verify(cookie.value(), TokenType::Refresh).ok());
+    let Some((session_id, user_id)) =
+        claims.and_then(|claims| Some((claims.sid, claims.user_id()?)))
+    else {
         return Ok(None);
     };
-    Ok(sessions::active_user(&state.pool, session_id, user_id).await?.map(|_| session_id))
+    Ok(sessions::active_user(&state.pool, session_id, user_id)
+        .await?
+        .map(|_| session_id))
 }
 
 pub async fn register(
@@ -93,12 +102,16 @@ pub async fn register(
         state.config.default_quota_bytes,
     )
     .await?;
-    let session = sessions::create(&mut transaction, &state.config, user.id, &client, false).await?;
+    let session =
+        sessions::create(&mut transaction, &state.config, user.id, &client, false).await?;
     end_previous_session(&mut transaction, &state, &jar).await?;
     transaction.commit().await?;
 
     tracing::info!(user = user.id, "registered");
-    Ok((StatusCode::CREATED, signed_in(&state, jar, &session, &user)?))
+    Ok((
+        StatusCode::CREATED,
+        signed_in(&state, jar, &session, &user)?,
+    ))
 }
 
 pub async fn login(
@@ -126,7 +139,14 @@ pub async fn login(
     }
 
     let mut transaction = state.pool.begin().await?;
-    let session = sessions::create(&mut transaction, &state.config, user.id, &client, request.remember_me).await?;
+    let session = sessions::create(
+        &mut transaction,
+        &state.config,
+        user.id,
+        &client,
+        request.remember_me,
+    )
+    .await?;
     end_previous_session(&mut transaction, &state, &jar).await?;
     transaction.commit().await?;
 
@@ -142,22 +162,33 @@ async fn end_previous_session(
     jar: &CookieJar,
 ) -> AppResult<()> {
     if let Some(session_id) = presented_session(state, jar) {
-        sqlx::query!("UPDATE sessions SET revoked_at = NOW() WHERE id = $1 AND revoked_at IS NULL", session_id)
-            .execute(connection)
-            .await?;
+        sqlx::query!(
+            "UPDATE sessions SET revoked_at = NOW() WHERE id = $1 AND revoked_at IS NULL",
+            session_id
+        )
+        .execute(connection)
+        .await?;
     }
     Ok(())
 }
 
 /// The session that either cookie belongs to. Only says that we once issued it.
 fn presented_session(state: &AppState, jar: &CookieJar) -> Option<i64> {
-    [(REFRESH_COOKIE, TokenType::Refresh), (ACCESS_COOKIE, TokenType::Access)]
-        .into_iter()
-        .find_map(|(name, token_type)| state.tokens.verify(jar.get(name)?.value(), token_type).ok())
-        .map(|claims| claims.sid)
+    [
+        (REFRESH_COOKIE, TokenType::Refresh),
+        (ACCESS_COOKIE, TokenType::Access),
+    ]
+    .into_iter()
+    .find_map(|(name, token_type)| state.tokens.verify(jar.get(name)?.value(), token_type).ok())
+    .map(|claims| claims.sid)
 }
 
-fn signed_in(state: &AppState, jar: CookieJar, session: &Session, user: &User) -> AppResult<SignedIn> {
+fn signed_in(
+    state: &AppState,
+    jar: CookieJar,
+    session: &Session,
+    user: &User,
+) -> AppResult<SignedIn> {
     let lifetime = state.config.access_token_lifetime;
     let access_token = state.tokens.access_token(session, lifetime)?;
     let refresh_token = state.tokens.refresh_token(session)?;
@@ -166,7 +197,10 @@ fn signed_in(state: &AppState, jar: CookieJar, session: &Session, user: &User) -
         csrf_token: state.tokens.csrf_token(session.id),
         expires_in: lifetime.num_seconds(),
     };
-    Ok((with_session_cookies(jar, &state.config, session, access_token, refresh_token), Json(body)))
+    Ok((
+        with_session_cookies(jar, &state.config, session, access_token, refresh_token),
+        Json(body),
+    ))
 }
 
 pub async fn refresh(
@@ -175,9 +209,13 @@ pub async fn refresh(
     jar: CookieJar,
     headers: HeaderMap,
 ) -> AppResult<SignedIn> {
-    let token = jar.get(REFRESH_COOKIE).ok_or_else(AppError::unauthenticated)?;
-    let claims =
-        state.tokens.verify(token.value(), TokenType::Refresh).map_err(|_| AppError::session_ended())?;
+    let token = jar
+        .get(REFRESH_COOKIE)
+        .ok_or_else(AppError::unauthenticated)?;
+    let claims = state
+        .tokens
+        .verify(token.value(), TokenType::Refresh)
+        .map_err(|_| AppError::session_ended())?;
     verify_csrf(&state, claims.sid, &headers)?;
     let (session, user) = sessions::refresh(&state.pool, &state.config, &claims, &client)
         .await?
@@ -209,10 +247,20 @@ pub async fn update_profile(
     current: CurrentUser,
     ValidJson(request): ValidJson<UpdateProfileRequest>,
 ) -> AppResult<Json<UserResponse>> {
-    let username = request.username.unwrap_or_else(|| current.user.username.clone());
-    let email = request.email.map_or_else(|| current.user.email.clone(), |email| normalize_email(&email));
+    let username = request
+        .username
+        .unwrap_or_else(|| current.user.username.clone());
+    let email = request.email.map_or_else(
+        || current.user.email.clone(),
+        |email| normalize_email(&email),
+    );
     if email != normalize_email(&current.user.email) {
-        check_password(&state, &current, request.current_password.unwrap_or_default()).await?;
+        check_password(
+            &state,
+            &current,
+            request.current_password.unwrap_or_default(),
+        )
+        .await?;
     }
     let user = sqlx::query_as!(
         User,
@@ -229,9 +277,17 @@ pub async fn update_profile(
 }
 
 /// Asks for the password again before something that a borrowed device should not allow.
-async fn check_password(state: &AppState, current: &CurrentUser, password: String) -> AppResult<()> {
+async fn check_password(
+    state: &AppState,
+    current: &CurrentUser,
+    password: String,
+) -> AppResult<()> {
     state.limiter.check(format!("password:{}", current.id()))?;
-    if state.passwords.verify(password, Some(current.user.password_hash.clone())).await? {
+    if state
+        .passwords
+        .verify(password, Some(current.user.password_hash.clone()))
+        .await?
+    {
         return Ok(());
     }
     Err(AppError::field(
@@ -262,7 +318,9 @@ pub async fn list_sessions(
     State(state): State<AppState>,
     current: CurrentUser,
 ) -> AppResult<Json<Vec<SessionResponse>>> {
-    Ok(Json(sessions::list(&state.pool, current.id(), current.session_id).await?))
+    Ok(Json(
+        sessions::list(&state.pool, current.id(), current.session_id).await?,
+    ))
 }
 
 pub async fn revoke_session(
@@ -277,8 +335,16 @@ pub async fn revoke_session(
     }
 }
 
-pub async fn revoke_other_sessions(State(state): State<AppState>, current: CurrentUser) -> AppResult<StatusCode> {
-    sessions::revoke_all(&mut *state.pool.acquire().await?, current.id(), Some(current.session_id)).await?;
+pub async fn revoke_other_sessions(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> AppResult<StatusCode> {
+    sessions::revoke_all(
+        &mut *state.pool.acquire().await?,
+        current.id(),
+        Some(current.session_id),
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -309,13 +375,24 @@ pub async fn forgot_password(
             tracing::error!(%error, "a password recovery email was not sent");
         }
     });
-    let message = "If this address belongs to an account, an email with a reset link is on its way.";
-    Ok((StatusCode::ACCEPTED, Json(MessageResponse { message: message.into() })))
+    let message =
+        "If this address belongs to an account, an email with a reset link is on its way.";
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(MessageResponse {
+            message: message.into(),
+        }),
+    ))
 }
 
 async fn send_reset_link(state: &AppState, email: &str) -> AppResult<()> {
-    let Some(mailer) = &state.mailer else { return Ok(()) };
-    let Some(user) = accounts::find_by_email(&state.pool, email).await?.filter(|user| user.is_active) else {
+    let Some(mailer) = &state.mailer else {
+        return Ok(());
+    };
+    let Some(user) = accounts::find_by_email(&state.pool, email)
+        .await?
+        .filter(|user| user.is_active)
+    else {
         return Ok(());
     };
     // Nobody needs more than this. It keeps others from filling the user's inbox.
@@ -327,11 +404,16 @@ async fn send_reset_link(state: &AppState, email: &str) -> AppResult<()> {
     .fetch_one(&state.pool)
     .await?;
     if recent >= 5 {
-        tracing::warn!(user = user.id, "too many password recovery emails, not sending another one");
+        tracing::warn!(
+            user = user.id,
+            "too many password recovery emails, not sending another one"
+        );
         return Ok(());
     }
     let token = create_reset_token(state, user.id).await?;
-    mailer.send_password_reset(&user.username, &user.email, &token, RESET_VALID_MINUTES).await?;
+    mailer
+        .send_password_reset(&user.username, &user.email, &token, RESET_VALID_MINUTES)
+        .await?;
     tracing::info!(user = user.id, "sent a password recovery email");
     Ok(())
 }

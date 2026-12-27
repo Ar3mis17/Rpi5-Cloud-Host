@@ -25,7 +25,8 @@ use futures_util::{Stream, StreamExt};
 use serde::Deserialize;
 use shared::{
     chunk_count, chunk_range, error_code, ChunkReceipt, FileEntry, NameConflict, ReceivedChunk,
-    UploadCompleteRequest, UploadInitiateRequest, UploadInitiateResponse, UploadState, UploadStatusResponse,
+    UploadCompleteRequest, UploadInitiateRequest, UploadInitiateResponse, UploadState,
+    UploadStatusResponse,
 };
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -56,7 +57,10 @@ pub async fn initiate(
         return Err(AppError::new(
             StatusCode::PAYLOAD_TOO_LARGE,
             error_code::FILE_TOO_LARGE,
-            format!("Files can have at most {} on this server.", human_size(state.config.upload_max_size_bytes)),
+            format!(
+                "Files can have at most {} on this server.",
+                human_size(state.config.upload_max_size_bytes)
+            ),
         ));
     }
 
@@ -65,8 +69,14 @@ pub async fn initiate(
     // Better now than after hours of uploading.
     tree::require_folder(&mut transaction, owner_id, request.parent_id).await?;
     if request.on_conflict == NameConflict::Fail {
-        tree::resolve_name(&mut transaction, owner_id, request.parent_id, &request.filename, NameConflict::Fail)
-            .await?;
+        tree::resolve_name(
+            &mut transaction,
+            owner_id,
+            request.parent_id,
+            &request.filename,
+            NameConflict::Fail,
+        )
+        .await?;
     }
 
     let own = sqlx::query!(
@@ -84,7 +94,10 @@ pub async fn initiate(
         ));
     }
     if usage.used_bytes + own.reserved + size > usage.quota_bytes {
-        return Err(quota_exceeded(size, usage.quota_bytes - usage.used_bytes - own.reserved));
+        return Err(quota_exceeded(
+            size,
+            usage.quota_bytes - usage.used_bytes - own.reserved,
+        ));
     }
 
     // While a file is put together, its chunks and the result exist side by side. The
@@ -96,7 +109,11 @@ pub async fn initiate(
     .fetch_one(&mut *transaction)
     .await?;
     if ((announced + size) as u64).saturating_mul(2) > state.storage.available_bytes().await? {
-        tracing::warn!(size, announced, "refused an upload because the disk has too little free space");
+        tracing::warn!(
+            size,
+            announced,
+            "refused an upload because the disk has too little free space"
+        );
         return Err(AppError::new(
             StatusCode::INSUFFICIENT_STORAGE,
             error_code::INSUFFICIENT_STORAGE,
@@ -166,10 +183,16 @@ fn human_size(bytes: i64) -> String {
 
 /// What the browser says, or a guess from the name if it does not know.
 fn mime_type(request: &UploadInitiateRequest) -> String {
-    let announced = request.mime_type.as_deref().map(str::trim).filter(|text| text.len() <= 255);
+    let announced = request
+        .mime_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| text.len() <= 255);
     match announced.and_then(|text| text.parse::<mime_guess::Mime>().ok()) {
         Some(mime) => mime.to_string(),
-        None => mime_guess::from_path(&request.filename).first_or_octet_stream().to_string(),
+        None => mime_guess::from_path(&request.filename)
+            .first_or_octet_stream()
+            .to_string(),
     }
 }
 
@@ -261,8 +284,11 @@ fn upload_not_found() -> AppError {
 }
 
 fn upload_busy() -> AppError {
-    AppError::conflict(error_code::UPLOAD_BUSY, "This upload is still being processed. Ask again in a moment.")
-        .with_retry_after(5)
+    AppError::conflict(
+        error_code::UPLOAD_BUSY,
+        "This upload is still being processed. Ask again in a moment.",
+    )
+    .with_retry_after(5)
 }
 
 #[derive(Deserialize)]
@@ -279,7 +305,15 @@ pub async fn receive_chunk(
     body: Body,
 ) -> AppResult<Json<ChunkReceipt>> {
     let mut body = body.into_data_stream();
-    let result = store_chunk(&state, current.id(), id, query.chunk_number, &headers, &mut body).await;
+    let result = store_chunk(
+        &state,
+        current.id(),
+        id,
+        query.chunk_number,
+        &headers,
+        &mut body,
+    )
+    .await;
     if result.is_err() {
         // A browser that is still sending would only see a broken connection instead of
         // the reason. So the rest is read, up to the size of a regular chunk.
@@ -301,13 +335,17 @@ where
 {
     let upload = Upload::find(&mut *state.pool.acquire().await?, owner_id, id).await?;
     upload.require_unfinished()?;
-    let (start, end) = chunk_range(upload.size_bytes, upload.chunk_size_bytes, number).ok_or_else(|| {
-        AppError::new(
-            StatusCode::BAD_REQUEST,
-            error_code::CHUNK_OUT_OF_RANGE,
-            format!("Chunk {number} does not exist. This upload has chunks 1 to {}.", upload.total_chunks()),
-        )
-    })?;
+    let (start, end) =
+        chunk_range(upload.size_bytes, upload.chunk_size_bytes, number).ok_or_else(|| {
+            AppError::new(
+                StatusCode::BAD_REQUEST,
+                error_code::CHUNK_OUT_OF_RANGE,
+                format!(
+                    "Chunk {number} does not exist. This upload has chunks 1 to {}.",
+                    upload.total_chunks()
+                ),
+            )
+        })?;
     let expected = end - start;
     let wrong_size = |received: String| {
         AppError::new(
@@ -316,7 +354,9 @@ where
             format!("Chunk {number} must have exactly {expected} bytes, but {received}."),
         )
     };
-    let announced = headers.get(header::CONTENT_LENGTH).and_then(|value| value.to_str().ok()?.parse::<i64>().ok());
+    let announced = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok()?.parse::<i64>().ok());
     if let Some(announced) = announced.filter(|announced| *announced != expected) {
         return Err(wrong_size(format!("{announced} were announced")));
     }
@@ -324,7 +364,10 @@ where
     // Neither a database connection nor a lock is held while the client is sending.
     let received = {
         let _permit = state.storage.chunk_permit().await?;
-        state.storage.receive_chunk(id, number, expected as u64, body).await
+        state
+            .storage
+            .receive_chunk(id, number, expected as u64, body)
+            .await
     };
     let received = received.map_err(|error| match error {
         ReceiveError::TooLong => wrong_size("more were sent".into()),
@@ -435,7 +478,10 @@ pub async fn list(
     Ok(Json(described))
 }
 
-async fn describe(connection: &mut PgConnection, upload: Upload) -> AppResult<UploadStatusResponse> {
+async fn describe(
+    connection: &mut PgConnection,
+    upload: Upload,
+) -> AppResult<UploadStatusResponse> {
     let received_chunks = sqlx::query_as!(
         ReceivedChunk,
         "SELECT chunk_number, size_bytes, sha256 FROM upload_chunks WHERE upload_id = $1 ORDER BY chunk_number",
@@ -457,7 +503,11 @@ async fn describe(connection: &mut PgConnection, upload: Upload) -> AppResult<Up
         size_bytes: upload.size_bytes,
         parent_id: upload.parent_id,
         chunk_size_bytes: upload.chunk_size_bytes,
-        status: if completed { UploadState::Completed } else { UploadState::Pending },
+        status: if completed {
+            UploadState::Completed
+        } else {
+            UploadState::Pending
+        },
         file_id: upload.file_id,
         created_at: upload.created_at,
         expires_at: upload.expires_at,
@@ -478,32 +528,59 @@ pub async fn complete(
     // Independent of the connection: if the client gives up waiting, the work is not lost
     // and asking again gives the result.
     let task = tokio::spawn(async move { finish(&state, current.id(), id, request).await });
-    Ok(Json(task.await.context("completing an upload was interrupted")??))
+    Ok(Json(
+        task.await
+            .context("completing an upload was interrupted")??,
+    ))
 }
 
-async fn finish(state: &AppState, owner_id: i64, id: Uuid, request: UploadCompleteRequest) -> AppResult<FileEntry> {
-    let _permit = state.storage.assembly_permit(PATIENCE).await.ok_or_else(upload_busy)?;
+async fn finish(
+    state: &AppState,
+    owner_id: i64,
+    id: Uuid,
+    request: UploadCompleteRequest,
+) -> AppResult<FileEntry> {
+    let _permit = state
+        .storage
+        .assembly_permit(PATIENCE)
+        .await
+        .ok_or_else(upload_busy)?;
     let mut transaction = state.pool.begin().await?;
     let upload = Upload::lock(&mut transaction, owner_id, id).await?;
     if upload.completed_at.is_some() {
         // Repeated because the first answer was lost.
         return match upload.file_id {
             Some(file_id) => tree::entry(&mut transaction, owner_id, file_id).await,
-            None => Err(AppError::not_found("The uploaded file has been deleted since.")),
+            None => Err(AppError::not_found(
+                "The uploaded file has been deleted since.",
+            )),
         };
     }
     let parent_id = request.parent_id.unwrap_or(upload.parent_id);
-    let on_conflict = request.on_conflict.unwrap_or_else(|| conflict_from_text(&upload.on_conflict));
+    let on_conflict = request
+        .on_conflict
+        .unwrap_or_else(|| conflict_from_text(&upload.on_conflict));
 
     let chunks = received_chunks(&mut transaction, &upload).await?;
     // Checked again below. This spares the work if the answer is already known.
     tree::require_folder(&mut transaction, owner_id, parent_id).await?;
-    tree::resolve_name(&mut transaction, owner_id, parent_id, &upload.filename, on_conflict).await?;
+    tree::resolve_name(
+        &mut transaction,
+        owner_id,
+        parent_id,
+        &upload.filename,
+        on_conflict,
+    )
+    .await?;
     if upload.size_bytes as u64 > state.storage.available_bytes().await? {
         return Err(std::io::Error::from(std::io::ErrorKind::StorageFull).into());
     }
 
-    let assembled = match state.storage.assemble(id, chunks, owner_id, &upload.storage_key).await {
+    let assembled = match state
+        .storage
+        .assemble(id, chunks, owner_id, &upload.storage_key)
+        .await
+    {
         Ok(assembled) => assembled,
         Err(AssembleError::Io(error)) => return Err(error.into()),
         Err(AssembleError::Damaged(numbers)) => {
@@ -528,10 +605,20 @@ async fn finish(state: &AppState, owner_id: i64, id: Uuid, request: UploadComple
     let usage = tree::lock(&mut transaction, owner_id).await?;
     if usage.used_bytes + upload.size_bytes > usage.quota_bytes {
         // Reserved at the start, so only a lowered quota leads here.
-        return Err(quota_exceeded(upload.size_bytes, usage.quota_bytes - usage.used_bytes));
+        return Err(quota_exceeded(
+            upload.size_bytes,
+            usage.quota_bytes - usage.used_bytes,
+        ));
     }
     tree::require_folder(&mut transaction, owner_id, parent_id).await?;
-    let name = tree::resolve_name(&mut transaction, owner_id, parent_id, &upload.filename, on_conflict).await?;
+    let name = tree::resolve_name(
+        &mut transaction,
+        owner_id,
+        parent_id,
+        &upload.filename,
+        on_conflict,
+    )
+    .await?;
     let file_id = tree::insert_file(
         &mut transaction,
         owner_id,
@@ -545,10 +632,16 @@ async fn finish(state: &AppState, owner_id: i64, id: Uuid, request: UploadComple
         },
     )
     .await?;
-    sqlx::query!("UPDATE upload_sessions SET completed_at = NOW(), file_id = $2 WHERE id = $1", id, file_id)
+    sqlx::query!(
+        "UPDATE upload_sessions SET completed_at = NOW(), file_id = $2 WHERE id = $1",
+        id,
+        file_id
+    )
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query!("DELETE FROM upload_chunks WHERE upload_id = $1", id)
         .execute(&mut *transaction)
         .await?;
-    sqlx::query!("DELETE FROM upload_chunks WHERE upload_id = $1", id).execute(&mut *transaction).await?;
     let entry = tree::entry(&mut transaction, owner_id, file_id).await?;
 
     // First the content, then the row that refers to it. If the commit fails, the upload
@@ -560,11 +653,19 @@ async fn finish(state: &AppState, owner_id: i64, id: Uuid, request: UploadComple
         // The janitor will find them.
         tracing::warn!(%error, %id, "cannot remove the chunks of a finished upload yet");
     }
-    tracing::info!(owner = owner_id, file = file_id, size = upload.size_bytes, "stored an upload");
+    tracing::info!(
+        owner = owner_id,
+        file = file_id,
+        size = upload.size_bytes,
+        "stored an upload"
+    );
     Ok(entry)
 }
 
-async fn received_chunks(connection: &mut PgConnection, upload: &Upload) -> AppResult<Vec<StoredChunk>> {
+async fn received_chunks(
+    connection: &mut PgConnection,
+    upload: &Upload,
+) -> AppResult<Vec<StoredChunk>> {
     let received = sqlx::query!(
         "SELECT chunk_number, size_bytes, sha256 FROM upload_chunks WHERE upload_id = $1 ORDER BY chunk_number",
         upload.id,
@@ -572,19 +673,31 @@ async fn received_chunks(connection: &mut PgConnection, upload: &Upload) -> AppR
     .fetch_all(connection)
     .await?;
     let missing: Vec<i64> = (1..=upload.total_chunks())
-        .filter(|number| received.binary_search_by_key(number, |chunk| chunk.chunk_number).is_err())
+        .filter(|number| {
+            received
+                .binary_search_by_key(number, |chunk| chunk.chunk_number)
+                .is_err()
+        })
         .collect();
     if !missing.is_empty() {
         let shown = &missing[..missing.len().min(100)];
         return Err(AppError::conflict(
             error_code::UPLOAD_INCOMPLETE,
-            format!("{} of {} parts have not been received yet.", missing.len(), upload.total_chunks()),
+            format!(
+                "{} of {} parts have not been received yet.",
+                missing.len(),
+                upload.total_chunks()
+            ),
         )
         .with_details(serde_json::json!({ "missing_chunks": shown })));
     }
     Ok(received
         .into_iter()
-        .map(|chunk| StoredChunk { number: chunk.chunk_number, size: chunk.size_bytes as u64, sha256: chunk.sha256 })
+        .map(|chunk| StoredChunk {
+            number: chunk.chunk_number,
+            size: chunk.size_bytes as u64,
+            sha256: chunk.sha256,
+        })
         .collect())
 }
 
@@ -594,7 +707,9 @@ pub async fn cancel(
     Path(id): Path<Uuid>,
 ) -> AppResult<StatusCode> {
     let mut transaction = state.pool.begin().await?;
-    Upload::lock(&mut transaction, current.id(), id).await?.require_unfinished()?;
+    Upload::lock(&mut transaction, current.id(), id)
+        .await?
+        .require_unfinished()?;
     janitor::abandon_upload(&mut transaction, id).await?;
     transaction.commit().await?;
     // Cancelled either way. What cannot be removed now is removed later.
@@ -630,9 +745,15 @@ mod tests {
                 on_conflict: NameConflict::Fail,
             })
         };
-        assert_eq!(guess("a.pdf", Some("application/x-custom")), "application/x-custom");
+        assert_eq!(
+            guess("a.pdf", Some("application/x-custom")),
+            "application/x-custom"
+        );
         assert_eq!(guess("a.pdf", Some("")), "application/pdf");
         assert_eq!(guess("a.pdf", None), "application/pdf");
-        assert_eq!(guess("a.unknown-type", Some("not a type\r\nX: y")), "application/octet-stream");
+        assert_eq!(
+            guess("a.unknown-type", Some("not a type\r\nX: y")),
+            "application/octet-stream"
+        );
     }
 }

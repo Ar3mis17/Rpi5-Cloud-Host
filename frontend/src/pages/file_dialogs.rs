@@ -200,7 +200,6 @@ fn FolderChoices(
         breadcrumbs,
         page: listing,
     } = listing;
-    let is_top_level = breadcrumbs.is_empty();
     let here = breadcrumbs
         .last()
         .map_or("My files".to_string(), |crumb| crumb.name.clone());
@@ -225,7 +224,8 @@ fn FolderChoices(
                 </li>
             }
         })
-        .collect_view();
+        .collect::<Vec<_>>();
+    let is_alone = choices.is_empty();
     let turn = move |label: &'static str, target: i64| {
         (1..=listing.total_pages).contains(&target).then(|| {
             view! {
@@ -250,10 +250,8 @@ fn FolderChoices(
                         </li>
                     }
                 })}
-            {choices}
+            {choices} {is_alone.then(|| view! { <li class="muted">"No other folders here."</li> })}
         </ul>
-        {(listing.total == 0 || (is_top_level && listing.total == 1))
-            .then(|| view! { <p class="muted">"There may be no other folders in here."</p> })}
         <p class="controls">
             {turn("Previous folders", listing.page - 1)} {turn("More folders", listing.page + 1)}
         </p>
@@ -265,10 +263,8 @@ pub fn DeleteDialog(entry: FileEntry, #[prop(into)] on_closed: Callback<()>) -> 
     let api = expect_context::<Api>();
     let changes = expect_context::<StorageChanges>();
     let toasts = expect_context::<Toasts>();
-    let retention = api
-        .session
-        .features()
-        .and_then(|features| features.trash_retention_days);
+    let features = untrack(|| api.session.features());
+    let retention = features.and_then(|features| features.trash_retention_days);
     let mut text = String::from(if entry.is_folder {
         "The folder and everything inside it go to the trash. "
     } else {

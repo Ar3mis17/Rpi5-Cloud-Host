@@ -59,7 +59,10 @@ pub async fn optional_session(
         Ok(current) => {
             request.extensions_mut().insert(current);
         }
-        Err(AppError::Request { status: StatusCode::UNAUTHORIZED, .. }) => {}
+        Err(AppError::Request {
+            status: StatusCode::UNAUTHORIZED,
+            ..
+        }) => {}
         Err(error) => return Err(error),
     }
     Ok(next.run(request).await)
@@ -67,23 +70,36 @@ pub async fn optional_session(
 
 pub async fn authenticate(state: &AppState, headers: &HeaderMap) -> AppResult<CurrentUser> {
     let jar = CookieJar::from_headers(headers);
-    let token = jar.get(ACCESS_COOKIE).ok_or_else(AppError::unauthenticated)?;
-    let claims = state.tokens.verify(token.value(), TokenType::Access).map_err(|error| match error {
-        TokenError::Expired => {
-            AppError::new(StatusCode::UNAUTHORIZED, error_code::TOKEN_EXPIRED, "Your session has to be renewed.")
-        }
-        TokenError::Invalid => AppError::unauthenticated(),
-    })?;
+    let token = jar
+        .get(ACCESS_COOKIE)
+        .ok_or_else(AppError::unauthenticated)?;
+    let claims = state
+        .tokens
+        .verify(token.value(), TokenType::Access)
+        .map_err(|error| match error {
+            TokenError::Expired => AppError::new(
+                StatusCode::UNAUTHORIZED,
+                error_code::TOKEN_EXPIRED,
+                "Your session has to be renewed.",
+            ),
+            TokenError::Invalid => AppError::unauthenticated(),
+        })?;
     let user_id = claims.user_id().ok_or_else(AppError::unauthenticated)?;
     // Asking the database every time is what makes a revoked session end immediately.
     let user = sessions::active_user(&state.pool, claims.sid, user_id)
         .await?
         .ok_or_else(AppError::session_ended)?;
-    Ok(CurrentUser { session_id: claims.sid, user: Arc::new(user) })
+    Ok(CurrentUser {
+        session_id: claims.sid,
+        user: Arc::new(user),
+    })
 }
 
 pub fn verify_csrf(state: &AppState, session_id: i64, headers: &HeaderMap) -> AppResult<()> {
-    let presented = headers.get(CSRF_HEADER).map(|value| value.as_bytes()).unwrap_or_default();
+    let presented = headers
+        .get(CSRF_HEADER)
+        .map(|value| value.as_bytes())
+        .unwrap_or_default();
     if state.tokens.is_csrf_token(session_id, presented) {
         Ok(())
     } else {

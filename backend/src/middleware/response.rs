@@ -23,7 +23,10 @@ pub async fn log(route: Option<MatchedPath>, request: Request, next: Next) -> Re
     let response = next.run(request).instrument(span.clone()).await;
 
     let _entered = span.enter();
-    let (status, ms) = (response.status().as_u16(), started.elapsed().as_millis() as u64);
+    let (status, ms) = (
+        response.status().as_u16(),
+        started.elapsed().as_millis() as u64,
+    );
     if route.ends_with("/health") && status == 200 {
         tracing::debug!(status, ms, "answered");
     } else {
@@ -34,7 +37,9 @@ pub async fn log(route: Option<MatchedPath>, request: Request, next: Next) -> Re
 
 pub async fn finish(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
-    if response.status() == StatusCode::METHOD_NOT_ALLOWED && !response.headers().contains_key(header::CONTENT_TYPE) {
+    if response.status() == StatusCode::METHOD_NOT_ALLOWED
+        && !response.headers().contains_key(header::CONTENT_TYPE)
+    {
         let allow = response.headers().get(header::ALLOW).cloned();
         response = AppError::new(
             StatusCode::METHOD_NOT_ALLOWED,
@@ -48,10 +53,18 @@ pub async fn finish(request: Request, next: Next) -> Response {
     }
     let headers = response.headers_mut();
     // Files are served as what they were uploaded as, never as what a browser makes of them.
-    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
     // Everything here is private or changes at any time.
-    headers.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-store"));
+    headers
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
     response
 }
 

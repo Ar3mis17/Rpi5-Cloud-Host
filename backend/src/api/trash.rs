@@ -18,8 +18,12 @@ pub async fn list(
     Query(query): Query<PageQuery>,
 ) -> AppResult<Json<PaginatedResponse<TrashEntry>>> {
     let page = query.checked()?;
-    let (items, total) = tree::trash(&mut *state.pool.acquire().await?, current.id(), &page).await?;
-    let retention = state.config.trash_retention_days.map(chrono::Duration::days);
+    let (items, total) =
+        tree::trash(&mut *state.pool.acquire().await?, current.id(), &page).await?;
+    let retention = state
+        .config
+        .trash_retention_days
+        .map(chrono::Duration::days);
     let items = items
         .into_iter()
         .map(|item| TrashEntry {
@@ -41,7 +45,12 @@ pub async fn list(
             },
         })
         .collect();
-    Ok(Json(PaginatedResponse::new(items, total, page.number, page.size)))
+    Ok(Json(PaginatedResponse::new(
+        items,
+        total,
+        page.number,
+        page.size,
+    )))
 }
 
 /// Answers with the item as it is now, because its name and folder may have changed.

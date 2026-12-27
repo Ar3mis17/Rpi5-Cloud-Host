@@ -255,6 +255,11 @@ form {
   gap: 1rem;
 }
 
+/* Has to be there before it has a message, but should not take any space. */
+form > [role="alert"]:empty {
+  position: absolute;
+}
+
 .field {
   display: grid;
   gap: 0.375rem;
@@ -367,7 +372,12 @@ legend {
 .link-field {
   display: flex;
   gap: 0.25rem;
-  margin-block-start: 0.5rem;
+}
+
+form + [role="status"]:not(:empty) {
+  display: grid;
+  gap: 0.5rem;
+  margin-block-start: 1rem;
 }
 
 /* Parts of pages */
@@ -849,6 +859,10 @@ dialog h2 {
   background: var(--tint);
 }
 
+.choices .muted {
+  padding: 0.75rem;
+}
+
 .choice:focus-visible {
   outline-offset: -3px;
 }
@@ -874,7 +888,6 @@ dialog h2 {
 
 .share .link-field {
   width: 100%;
-  margin: 0;
 }
 
 /* Messages */
@@ -928,14 +941,14 @@ dialog h2 {
   }
 
   .side nav {
-    display: flex;
-    flex-wrap: wrap;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .side nav a {
-    flex: 1 0 auto;
-    justify-content: center;
-    padding-inline: 0.5rem;
+    flex-direction: column;
+    gap: 0.125rem;
+    padding-inline: 0.25rem;
+    font-size: 0.875rem;
   }
 
   .side {
@@ -970,6 +983,10 @@ dialog h2 {
   .items td.name,
   .items td.controls {
     grid-column: 1 / -1;
+  }
+
+  .items td.size:empty {
+    display: none;
   }
 
   .items td.controls {
