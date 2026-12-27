@@ -450,6 +450,9 @@ Accounts, passwords, folders, files and read-only shares are kept. Files stay wh
 not changed. Shares that allowed more than reading end, and are listed. Everybody has to sign in
 again.
 
+If a Vercel project builds this repository, it publishes the new app as soon as the default branch
+changes. The new app does not work with the old API, so do the following steps right after that.
+
 ### 1. Keep the old version
 
 ```bash
@@ -473,8 +476,9 @@ docker tag ar3mis-cloud-api:latest ar3mis-cloud-api:before-upgrade
 git pull --ff-only
 ```
 
-If Git refuses because of a file like `frontend/vercel.json`, move that file away. You still have it
-in the copy. In `backend/.env`, keep the three lines that start with `POSTGRES_`, and add these two.
+This downloads several hundred megabytes once, because of old build results in the history. If Git
+refuses because of a file like `frontend/vercel.json`, move that file away. You still have it in the
+copy. In `backend/.env`, keep the three lines that start with `POSTGRES_`, and add these two.
 The other old lines mean nothing any more.
 
 ```text
