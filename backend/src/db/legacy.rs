@@ -168,13 +168,17 @@ async fn convert(connection: &mut PgConnection, default_quota: i64) -> anyhow::R
         .with_context(|| {
             format!("cannot create the schema {OLD_SCHEMA}, in which the old tables are kept")
         })?;
-    let has_alembic: bool =
-        sqlx::query_scalar("SELECT to_regclass('public.alembic_version') IS NOT NULL")
-            .fetch_one(&mut *connection)
-            .await?;
+    // Running the first migration by hand on such a database skips the tables that exist
+    // and only adds `activity_log`, which then belongs to the old accounts.
+    let optional = texts(
+        connection,
+        "SELECT tablename::text FROM pg_tables
+         WHERE schemaname = 'public' AND tablename IN ('alembic_version', 'activity_log')",
+    )
+    .await?;
     for table in OLD_TABLES
         .into_iter()
-        .chain(has_alembic.then_some("alembic_version"))
+        .chain(optional.iter().map(String::as_str))
     {
         sqlx::query(&format!(
             "ALTER TABLE public.{table} SET SCHEMA {OLD_SCHEMA}"

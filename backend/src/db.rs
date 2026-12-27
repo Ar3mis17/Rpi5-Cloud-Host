@@ -168,7 +168,7 @@ pub async fn migrate(pool: &PgPool) -> anyhow::Result<()> {
              Make a backup, then convert it with:\n\
              \x20 ar3mis-cloud upgrade-legacy            shows what would happen\n\
              \x20 ar3mis-cloud upgrade-legacy --apply    converts the database and keeps the old tables\n\
-             The section \"Upgrading from the FastAPI version\" in README.md explains every step."
+             The section \"Upgrade from the FastAPI version\" in README.md explains every step."
         ),
         SchemaState::Unknown(tables) => bail!(
             "this database contains tables that Ar3mis Cloud does not recognize: {}. Nothing was changed.\n\

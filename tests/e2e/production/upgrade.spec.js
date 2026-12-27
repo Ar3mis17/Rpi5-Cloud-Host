@@ -1,4 +1,4 @@
-// The way through "Upgrading from the FastAPI version" in the README, and back again.
+// The way through "Upgrade from the FastAPI version" in the README, and back again.
 
 import { execFile } from 'node:child_process';
 import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';

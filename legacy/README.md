@@ -22,7 +22,7 @@ used:
 - Deleting a file fails, because `datetime` is not imported.
 
 Its database schema, `alembic/versions/0001_initial.py`, is supported: the new version recognizes
-it and converts it without losing data. See "Upgrading from the FastAPI version" in the README.
+it and converts it without losing data. See "Upgrade from the FastAPI version" in the README.
 
 ## Do not run the hardening script
 

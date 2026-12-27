@@ -232,6 +232,37 @@ async fn a_conversion_that_cannot_be_right_is_refused() {
     ada.download(5).await.done();
 }
 
+/// Somebody already tried the first version in Rust on the old database. Its script skips
+/// tables that exist, and psql goes on after a statement that does not fit.
+#[tokio::test]
+async fn leftovers_of_the_first_migration_do_not_get_in_the_way() {
+    let mut site = fastapi_site().await;
+    for statement in MIGRATOR.iter().next().unwrap().sql.split(';') {
+        let _ = sqlx::raw_sql(statement).execute(&site.pool).await;
+    }
+    let left: Vec<String> = contents(&site).await;
+    assert!(left
+        .iter()
+        .any(|table| table.starts_with("public.activity_log\n")));
+
+    let (success, output) = site.run(&["upgrade-legacy", "--apply"]);
+    assert!(success, "{output}");
+    let mixed: Vec<String> = sqlx::query_scalar(
+        "SELECT conname::text FROM pg_constraint
+         JOIN pg_class child ON child.oid = conrelid JOIN pg_class parent ON parent.oid = confrelid
+         WHERE child.relnamespace <> parent.relnamespace",
+    )
+    .fetch_all(&site.pool)
+    .await
+    .unwrap();
+    assert_eq!(mixed, [""; 0], "old and new tables refer to each other");
+    site.start();
+    let ada = site.visitor();
+    ada.sign_in("ada", PASSWORD).await.done();
+    assert_eq!(ada.download(4).await.done().body, b"first version\n");
+    ada.upload("new.txt", None, b"new").await;
+}
+
 /// Rows as the first migration allowed them, before there were rules for all of them.
 const ROWS_OF_THE_FIRST_SCHEMA: &str = "
 INSERT INTO users (id, username, email, password_hash) VALUES (1, 'ada', 'ada@example.com', '{hash}');
