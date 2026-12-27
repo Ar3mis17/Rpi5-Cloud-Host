@@ -11,6 +11,8 @@ Type=notify
 User=root
 Group=www-data
 EnvironmentFile=/etc/caddy/ar3mis.env
+# Makes /var/caddy the directory for everything that Caddy stores.
+Environment=XDG_DATA_HOME=/var
 ExecStart=/usr/bin/caddy run --config /etc/caddy/Caddyfile
 ExecReload=/usr/bin/caddy reload --config /etc/caddy/Caddyfile
 Restart=on-failure

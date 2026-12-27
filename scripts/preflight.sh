@@ -34,8 +34,11 @@ check_settings() {
 		value=$(sed -n "s/^$name=//p" "$file" | tail -n 1)
 		[[ -n $value && $value != *example.com* && $value != \<* ]] || missing+=("$name")
 	done
+	value=$(sed -n 's/^AR3MIS_JWT_SECRET=//p' "$file" | tail -n 1)
 	if ((${#missing[@]} > 0)); then
 		report FAILED settings "fill in ${missing[*]} in $file"
+	elif ((${#value} < 32)); then
+		report FAILED settings "AR3MIS_JWT_SECRET is too short. Create one with: openssl rand -hex 32"
 	else
 		report OK settings "$file"
 	fi
@@ -86,7 +89,7 @@ check_port() {
 	local port=${API_URL##*:}
 	if [[ -n $(docker ps --quiet --filter "name=^$API_CONTAINER\$" 2>/dev/null) ]]; then
 		report OK port "$port, in use by the version that is running"
-	elif [[ -n $(ss --no-header --listening --tcp --numeric "sport = :$port") ]]; then
+	elif (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
 		report FAILED port "$port is used by another program. Set AR3MIS_API_PORT in $APP_DIR/.env"
 	else
 		report OK port "$port"

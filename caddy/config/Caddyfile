@@ -8,6 +8,8 @@
 	# The service can only write to a few directories.
 	storage file_system /var/caddy
 	persist_config off
+	# With AR3MIS_TLS=internal, this computer does not have to trust its own certificates.
+	skip_install_trust
 }
 
 import app.caddy
