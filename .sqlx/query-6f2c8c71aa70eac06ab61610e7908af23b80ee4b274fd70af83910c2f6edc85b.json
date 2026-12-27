@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE tree AS (\n             SELECT id FROM files WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL\n             UNION ALL\n             SELECT files.id FROM files JOIN tree ON files.parent_id = tree.id WHERE files.deleted_at IS NULL\n         )\n         UPDATE files SET deleted_at = NOW(), trash_root_id = $1 FROM tree WHERE files.id = tree.id\n         RETURNING files.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6f2c8c71aa70eac06ab61610e7908af23b80ee4b274fd70af83910c2f6edc85b"
+}

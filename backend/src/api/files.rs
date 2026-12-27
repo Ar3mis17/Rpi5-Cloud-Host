@@ -1,174 +1,255 @@
+//! Browsing, organizing and downloading files.
+
 use axum::{
-    extract::{Path, Query, State},
-    http::StatusCode,
+    body::Body,
+    extract::{Request, State},
+    http::{header, HeaderValue, StatusCode},
+    response::Response,
     Json,
 };
-use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
-use crate::errors::{AppError, AppResult};
-use crate::middleware::auth::AuthUser;
-use crate::models::{File, UserStorage};
-use crate::services::storage::StorageService;
-use shared::{CreateFolderRequest, FileEntry, PaginatedResponse, UpdateFileRequest};
+use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
+use serde::Deserialize;
+use shared::{
+    error_code, CreateFolderRequest, FileEntry, FolderListing, NameConflict, PaginatedResponse, StorageQuota,
+    UpdateFileRequest,
+};
+use tower::ServiceExt;
+use tower_http::services::ServeFile;
+
+use crate::{
+    errors::{AppError, AppResult},
+    extract::{Path, Query, ValidJson},
+    middleware::auth::CurrentUser,
+    services::file_tree::{self as tree, Page},
+    state::AppState,
+};
 
 #[derive(Deserialize)]
-pub struct ListFilesQuery {
-    parent_id: Option<i64>,
+pub struct PageQuery {
     page: Option<i64>,
     page_size: Option<i64>,
 }
 
-fn file_to_entry(f: File) -> FileEntry {
-    let is_folder = f.mime_type == "application/vnd.ar3mis.folder";
-    FileEntry {
-        id: f.id,
-        owner_id: f.owner_id,
-        parent_id: f.parent_id,
-        name: f.name,
-        storage_key: f.storage_key,
-        mime_type: f.mime_type,
-        size_bytes: f.size_bytes,
-        checksum: f.checksum,
-        version: f.version,
-        is_folder,
-        deleted_at: f.deleted_at,
-        created_at: f.created_at,
-        updated_at: f.updated_at,
+impl PageQuery {
+    pub fn checked(&self) -> AppResult<Page> {
+        let page = Page { number: self.page.unwrap_or(1), size: self.page_size.unwrap_or(50) };
+        if !(1..=1_000_000).contains(&page.number) {
+            return Err(AppError::bad_request("page must be 1 or higher."));
+        }
+        if !(1..=200).contains(&page.size) {
+            return Err(AppError::bad_request("page_size must be between 1 and 200."));
+        }
+        Ok(page)
     }
 }
 
-pub async fn list_files(
-    State((pool, _)): State<(PgPool, std::sync::Arc<tokio::sync::Mutex<std::collections::HashMap<uuid::Uuid, crate::models::UploadSession>>>)>,
-    AuthUser(user): AuthUser,
-    Query(params): Query<ListFilesQuery>,
-) -> AppResult<Json<PaginatedResponse<FileEntry>>> {
-    let page = params.page.unwrap_or(1).max(1);
-    let page_size = params.page_size.unwrap_or(50).clamp(1, 100);
-    let parent_id = params.parent_id;
+#[derive(Deserialize)]
+pub struct ListQuery {
+    /// Left out for the top level.
+    parent_id: Option<i64>,
+    #[serde(default)]
+    folders_only: bool,
+    // Not flattened into `PageQuery`: serde would then only see text where numbers belong.
+    page: Option<i64>,
+    page_size: Option<i64>,
+}
 
-    let total: i64 = sqlx::query_scalar!(
-        "SELECT COUNT(*) FROM files WHERE owner_id = $1 AND deleted_at IS NULL AND ($2 IS NULL OR parent_id = $2)",
-        user.id, parent_id
-    ).fetch_one(&pool).await?.unwrap_or(0);
-
-    let files = sqlx::query_as!(
-        File,
-        "SELECT * FROM files WHERE owner_id = $1 AND deleted_at IS NULL AND ($2 IS NULL OR parent_id = $2) ORDER BY is_folder DESC, name ASC LIMIT $3 OFFSET $4",
-        user.id, parent_id, page_size as i64, ((page - 1) * page_size) as i64
-    ).fetch_all(&pool).await?;
-
-    Ok(Json(PaginatedResponse {
-        items: files.into_iter().map(file_to_entry).collect(),
-        total,
-        page,
-        page_size,
-        total_pages: (total + page_size - 1) / page_size,
+pub async fn list(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Query(query): Query<ListQuery>,
+) -> AppResult<Json<FolderListing>> {
+    let page = PageQuery { page: query.page, page_size: query.page_size }.checked()?;
+    let mut connection = state.pool.acquire().await?;
+    let breadcrumbs = match query.parent_id {
+        Some(folder_id) => tree::breadcrumbs(&mut connection, current.id(), folder_id).await?,
+        None => Vec::new(),
+    };
+    let (items, total) =
+        tree::children(&mut connection, current.id(), query.parent_id, query.folders_only, &page).await?;
+    Ok(Json(FolderListing {
+        breadcrumbs,
+        page: PaginatedResponse::new(items, total, page.number, page.size),
     }))
+}
+
+pub async fn quota(State(state): State<AppState>, current: CurrentUser) -> AppResult<Json<StorageQuota>> {
+    Ok(Json(tree::quota(&mut *state.pool.acquire().await?, current.id()).await?))
 }
 
 pub async fn create_folder(
-    State((pool, _)): State<(PgPool, std::sync::Arc<tokio::sync::Mutex<std::collections::HashMap<uuid::Uuid, crate::models::UploadSession>>>)>,
-    AuthUser(user): AuthUser,
-    Json(req): Json<CreateFolderRequest>,
+    State(state): State<AppState>,
+    current: CurrentUser,
+    ValidJson(request): ValidJson<CreateFolderRequest>,
+) -> AppResult<(StatusCode, Json<FileEntry>)> {
+    let mut transaction = state.pool.begin().await?;
+    tree::lock(&mut transaction, current.id()).await?;
+    tree::require_folder(&mut transaction, current.id(), request.parent_id).await?;
+    let name =
+        tree::resolve_name(&mut transaction, current.id(), request.parent_id, &request.name, NameConflict::Fail)
+            .await?;
+    let id = tree::insert_folder(&mut transaction, current.id(), request.parent_id, &name).await?;
+    let entry = tree::entry(&mut transaction, current.id(), id).await?;
+    transaction.commit().await?;
+    Ok((StatusCode::CREATED, Json(entry)))
+}
+
+pub async fn get(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
 ) -> AppResult<Json<FileEntry>> {
-    let storage_key = format!("{}/{}", uuid::Uuid::new_v4(), req.name);
+    Ok(Json(tree::entry(&mut *state.pool.acquire().await?, current.id(), id).await?))
+}
+
+/// Renames, moves or both.
+pub async fn update(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+    ValidJson(request): ValidJson<UpdateFileRequest>,
+) -> AppResult<Json<FileEntry>> {
+    let owner_id = current.id();
+    let mut transaction = state.pool.begin().await?;
+    tree::lock(&mut transaction, owner_id).await?;
+    let entry = tree::entry(&mut transaction, owner_id, id).await?;
+    let parent_id = request.parent_id.unwrap_or(entry.parent_id);
+    let name = request.name.unwrap_or_else(|| entry.name.clone());
+    if parent_id == entry.parent_id && name == entry.name {
+        return Ok(Json(entry));
+    }
+    if parent_id != entry.parent_id {
+        tree::require_folder(&mut transaction, owner_id, parent_id).await?;
+        if let (true, Some(parent_id)) = (entry.is_folder, parent_id) {
+            if tree::is_inside(&mut transaction, owner_id, parent_id, id).await? {
+                return Err(AppError::conflict(
+                    error_code::FOLDER_CYCLE,
+                    "A folder cannot be moved into itself or one of its own subfolders.",
+                ));
+            }
+        }
+    }
+    tree::resolve_name(&mut transaction, owner_id, parent_id, &name, NameConflict::Fail).await?;
+    tree::relocate(&mut transaction, owner_id, id, parent_id, &name).await?;
+    let entry = tree::entry(&mut transaction, owner_id, id).await?;
+    transaction.commit().await?;
+    Ok(Json(entry))
+}
+
+/// Moves an item to the trash. What that means for content, shares and quota is
+/// explained at [`tree::move_to_trash`].
+pub async fn delete(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+) -> AppResult<StatusCode> {
+    let mut transaction = state.pool.begin().await?;
+    tree::lock(&mut transaction, current.id()).await?;
+    tree::move_to_trash(&mut transaction, current.id(), id).await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn download(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+    request: Request,
+) -> AppResult<Response> {
     let file = sqlx::query_as!(
-        File,
-        r#"INSERT INTO files (owner_id, parent_id, name, storage_key, mime_type, size_bytes, checksum, is_folder)
-           VALUES ($1, $2, $3, $4, 'application/vnd.ar3mis.folder', 0, '', true)
-           RETURNING *"#,
-        user.id, req.parent_id, req.name, storage_key
-    ).fetch_one(&pool).await?;
-
-    let storage = StorageService::new()?;
-    let path = storage.user_file_path(user.id, &file.storage_key);
-    std::fs::create_dir_all(&path)?;
-
-    Ok(Json(file_to_entry(file)))
+        StoredFile,
+        r#"SELECT owner_id, name, storage_key AS "storage_key!", mime_type, size_bytes FROM files
+           WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL AND NOT is_folder"#,
+        id,
+        current.id(),
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| AppError::not_found("This file does not exist or was deleted."))?;
+    send(&state, file, request).await
 }
 
-pub async fn get_file(
-    State((pool, _)): State<(PgPool, std::sync::Arc<tokio::sync::Mutex<std::collections::HashMap<uuid::Uuid, crate::models::UploadSession>>>)>,
-    AuthUser(user): AuthUser,
-    Path(id): Path<i64>,
-) -> AppResult<Json<FileEntry>> {
-    let file = sqlx::query_as!(File, "SELECT * FROM files WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL", id, user.id)
-        .fetch_optional(&pool).await?
-        .ok_or_else(|| AppError::NotFound("File not found".to_string()))?;
-    Ok(Json(file_to_entry(file)))
+pub struct StoredFile {
+    pub owner_id: i64,
+    pub name: String,
+    pub storage_key: String,
+    pub mime_type: String,
+    pub size_bytes: i64,
 }
 
-pub async fn update_file(
-    State((pool, _)): State<(PgPool, std::sync::Arc<tokio::sync::Mutex<std::collections::HashMap<uuid::Uuid, crate::models::UploadSession>>>)>,
-    AuthUser(user): AuthUser,
-    Path(id): Path<i64>,
-    Json(req): Json<UpdateFileRequest>,
-) -> AppResult<Json<FileEntry>> {
-    let file = sqlx::query_as!(File, "SELECT * FROM files WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL", id, user.id)
-        .fetch_optional(&pool).await?
-        .ok_or_else(|| AppError::NotFound("File not found".to_string()))?;
-
-    let name = req.name.unwrap_or(file.name);
-    let updated = sqlx::query_as!(
-        File,
-        "UPDATE files SET name = $1, updated_at = NOW() WHERE id = $2 RETURNING *",
-        name, id
-    ).fetch_one(&pool).await?;
-
-    Ok(Json(file_to_entry(updated)))
-}
-
-pub async fn delete_file(
-    State((pool, _)): State<(PgPool, std::sync::Arc<tokio::sync::Mutex<std::collections::HashMap<uuid::Uuid, crate::models::UploadSession>>>)>,
-    AuthUser(user): AuthUser,
-    Path(id): Path<i64>,
-) -> AppResult<Json<serde_json::Value>> {
-    sqlx::query!("UPDATE files SET deleted_at = NOW() WHERE id = $1 AND owner_id = $2", id, user.id)
-        .execute(&pool).await?;
-    Ok(Json(serde_json::json!({ "message": "File deleted" })))
-}
-
-pub async fn download_file(
-    State((pool, _)): State<(PgPool, std::sync::Arc<tokio::sync::Mutex<std::collections::HashMap<uuid::Uuid, crate::models::UploadSession>>>)>,
-    AuthUser(user): AuthUser,
-    Path(id): Path<i64>,
-) -> AppResult<axum::response::Response> {
-    let file = sqlx::query_as!(File, "SELECT * FROM files WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL", id, user.id)
-        .fetch_optional(&pool).await?
-        .ok_or_else(|| AppError::NotFound("File not found".to_string()))?;
-
-    let storage = StorageService::new()?;
-    let path = storage.user_file_path(user.id, &file.storage_key);
-
-    if !path.exists() {
-        return Err(AppError::NotFound("File not found on disk".to_string()));
+/// Streams a file that the caller is allowed to read. Supports HEAD and byte ranges, so
+/// browsers can continue interrupted downloads.
+pub async fn send(state: &AppState, file: StoredFile, request: Request) -> AppResult<Response> {
+    let path = state.storage.object_path(file.owner_id, &file.storage_key)?;
+    let size_on_disk = state.storage.object_size(file.owner_id, &file.storage_key).await?;
+    if size_on_disk != Some(file.size_bytes as u64) {
+        // An incomplete file must not look like a successful download.
+        tracing::error!(
+            owner = file.owner_id,
+            expected = file.size_bytes,
+            found = size_on_disk,
+            "the content of a file is missing or incomplete, run `ar3mis-cloud storage-audit`"
+        );
+        return Err(AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            error_code::OBJECT_UNAVAILABLE,
+            "The content of this file is missing or damaged on the server.",
+        ));
     }
 
-    let file_data = std::fs::read(&path)?;
-    let mime = file.mime_type.clone();
-    let filename = file.name.clone();
-
-    let response = axum::response::Response::builder()
-        .status(StatusCode::OK)
-        .header("Content-Type", mime)
-        .header("Content-Disposition", format!("attachment; filename=\"{}\"", filename))
-        .body(axum::body::Body::from(file_data))
-        .map_err(|e| AppError::Internal(e.to_string()))?;
-
+    let mime = file.mime_type.parse().unwrap_or(mime_guess::mime::APPLICATION_OCTET_STREAM);
+    let Ok(response) = ServeFile::new_with_mime(&path, &mime).oneshot(request).await;
+    let mut response = response.map(Body::new);
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_DISPOSITION, attachment(&file.name));
+    // Should a browser ever display the file after all, it must not act as our website.
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; sandbox"),
+    );
     Ok(response)
 }
 
-pub async fn get_storage_quota(
-    State((pool, _)): State<(PgPool, std::sync::Arc<tokio::sync::Mutex<std::collections::HashMap<uuid::Uuid, crate::models::UploadSession>>>)>,
-    AuthUser(user): AuthUser,
-) -> AppResult<Json<shared::StorageQuota>> {
-    let storage = sqlx::query_as!(UserStorage, "SELECT * FROM user_storage WHERE user_id = $1", user.id)
-        .fetch_optional(&pool).await?
-        .ok_or_else(|| AppError::NotFound("Storage quota not found".to_string()))?;
+/// Everything except the characters that RFC 5987 allows unescaped.
+const ESCAPED: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'!')
+    .remove(b'#')
+    .remove(b'$')
+    .remove(b'&')
+    .remove(b'+')
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'^')
+    .remove(b'_')
+    .remove(b'`')
+    .remove(b'|')
+    .remove(b'~');
 
-    Ok(Json(shared::StorageQuota {
-        used_bytes: storage.used_bytes,
-        quota_bytes: storage.quota_bytes,
-        available_bytes: storage.quota_bytes - storage.used_bytes,
-    }))
+/// Has the browser save the file under its real name. The plain variant is only used by
+/// programs that do not understand the escaped one.
+fn attachment(name: &str) -> HeaderValue {
+    let plain: String = name
+        .chars()
+        .map(|c| if c.is_ascii_graphic() && !matches!(c, '"' | '\\' | '%') || c == ' ' { c } else { '_' })
+        .collect();
+    let value = format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{}", utf8_percent_encode(name, ESCAPED));
+    HeaderValue::try_from(value).unwrap_or_else(|_| HeaderValue::from_static("attachment"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::attachment;
+
+    #[test]
+    fn download_names() {
+        assert_eq!(attachment("report.pdf"), "attachment; filename=\"report.pdf\"; filename*=UTF-8''report.pdf");
+        assert_eq!(
+            attachment("हिंदी \"a\"; b%.txt"),
+            "attachment; filename=\"_____ _a_; b_.txt\"; \
+             filename*=UTF-8''%E0%A4%B9%E0%A4%BF%E0%A4%82%E0%A4%A6%E0%A5%80%20%22a%22%3B%20b%25.txt"
+        );
+        // Header injection is not possible even if such a name got into the database.
+        let value = attachment("a\r\nSet-Cookie: x=1");
+        assert!(!value.as_bytes().iter().any(|b| matches!(b, b'\r' | b'\n')));
+    }
 }

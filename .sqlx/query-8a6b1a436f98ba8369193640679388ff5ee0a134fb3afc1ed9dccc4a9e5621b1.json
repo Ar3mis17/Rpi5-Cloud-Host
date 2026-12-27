@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO object_deletions (storage_key, owner_id) SELECT key, $2 FROM UNNEST($1::text[]) AS key",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8a6b1a436f98ba8369193640679388ff5ee0a134fb3afc1ed9dccc4a9e5621b1"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM upload_sessions WHERE completed_at < NOW() - INTERVAL '1 day'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "9867d88c4a3005bff95b673574f1d64bb0c98e42633881f2e7d0e1df1c1c4654"
+}

@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT share_token, files.name AS file_name, mime_type, size_bytes, users.username AS owner_username,\n                expires_at, shares.created_at\n         FROM shares JOIN files ON files.id = file_id JOIN users ON users.id = shares.owner_id\n         WHERE recipient_user_id = $1 AND access = 'recipient' AND revoked_at IS NULL\n           AND (expires_at IS NULL OR expires_at > NOW()) AND files.deleted_at IS NULL AND users.is_active\n         ORDER BY shares.created_at DESC, shares.id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "share_token",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "file_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "mime_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "size_bytes",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "owner_username",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "expires_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "cdbe15d900331f08a2e1b1a86c54535abb2f28a50a60864f766bbbb03578a896"
+}

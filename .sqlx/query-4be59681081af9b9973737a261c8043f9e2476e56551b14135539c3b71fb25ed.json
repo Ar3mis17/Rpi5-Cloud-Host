@@ -1,0 +1,90 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, parent_id, name, mime_type, size_bytes, checksum, is_folder, created_at, updated_at,\n                  deleted_at AS \"deleted_at!\", content.total_size_bytes AS \"total_size_bytes!\",\n                  content.items - 1 AS \"contained_items!\"\n           FROM files\n           CROSS JOIN LATERAL (\n               SELECT SUM(inner_files.size_bytes)::bigint AS total_size_bytes, COUNT(*) AS items\n               FROM files inner_files\n               WHERE inner_files.owner_id = $1 AND inner_files.deleted_at IS NOT NULL\n                 AND inner_files.trash_root_id = files.id\n           ) content\n           WHERE owner_id = $1 AND deleted_at IS NOT NULL AND trash_root_id = id\n           ORDER BY deleted_at DESC, id DESC\n           LIMIT $2 OFFSET $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "parent_id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "mime_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "size_bytes",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "checksum",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "is_folder",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "deleted_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
+        "name": "total_size_bytes!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 11,
+        "name": "contained_items!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "4be59681081af9b9973737a261c8043f9e2476e56551b14135539c3b71fb25ed"
+}

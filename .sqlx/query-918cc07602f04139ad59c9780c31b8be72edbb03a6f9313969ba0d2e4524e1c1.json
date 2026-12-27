@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT shares.id, file_id, files.name AS file_name, access AS \"access!\", recipient_email, share_token,\n                  expires_at, COALESCE(expires_at <= NOW(), false) AS \"is_expired!\", shares.created_at\n           FROM shares JOIN files ON files.id = file_id\n           WHERE shares.owner_id = $1 AND revoked_at IS NULL AND ($2::bigint IS NULL OR file_id = $2)\n           ORDER BY shares.created_at DESC, shares.id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "file_id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "file_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "access!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "recipient_email",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "share_token",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "expires_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "is_expired!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      null,
+      false
+    ]
+  },
+  "hash": "918cc07602f04139ad59c9780c31b8be72edbb03a6f9313969ba0d2e4524e1c1"
+}

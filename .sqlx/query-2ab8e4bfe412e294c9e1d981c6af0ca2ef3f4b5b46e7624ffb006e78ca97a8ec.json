@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT user_id, used_bytes, COALESCE(actual.size, 0)::bigint AS \"actual!\"\n           FROM user_storage\n           LEFT JOIN (SELECT owner_id, SUM(size_bytes) AS size FROM files GROUP BY owner_id) actual\n             ON actual.owner_id = user_id\n           WHERE used_bytes <> COALESCE(actual.size, 0)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "used_bytes",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "actual!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "2ab8e4bfe412e294c9e1d981c6af0ca2ef3f4b5b46e7624ffb006e78ca97a8ec"
+}

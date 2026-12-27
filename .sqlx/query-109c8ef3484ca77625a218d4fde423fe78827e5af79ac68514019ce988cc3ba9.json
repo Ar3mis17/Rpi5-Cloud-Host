@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions\n             SET refresh_generation = refresh_generation + 1, rotated_at = NOW(), last_used_at = NOW(),\n                 expires_at = $2, ip_address = COALESCE($3::text::inet, ip_address)\n             WHERE id = $1\n             RETURNING id, user_id, refresh_generation, rotated_at, expires_at, remember_me",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "refresh_generation",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "rotated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "expires_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "remember_me",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "109c8ef3484ca77625a218d4fde423fe78827e5af79ac68514019ce988cc3ba9"
+}

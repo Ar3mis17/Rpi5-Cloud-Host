@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE files SET parent_id = NULL WHERE parent_id = ANY($1) AND id <> ALL($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5dfcd4d6e5ffa396c5fde05e26ba23a4b20aa8c8b71cacdd07f79dee4d7cf7ab"
+}

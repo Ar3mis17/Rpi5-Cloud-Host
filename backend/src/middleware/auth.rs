@@ -1,103 +1,94 @@
-//! Authentication middleware
+//! Finds out who is calling. Protected routes sit behind [`require_session`].
+
+use std::sync::Arc;
 
 use axum::{
-    async_trait,
-    extract::{FromRequestParts, Request, State},
-    http::{header, request::Parts, StatusCode},
+    extract::{Request, State},
+    http::{HeaderMap, StatusCode},
     middleware::Next,
     response::Response,
 };
-use sqlx::PgPool;
-use crate::auth_utils::{decode_token, get_token_username, generate_token_hash};
-use crate::errors::{AppError, AppResult};
-use crate::models::User;
+use axum_extra::extract::cookie::CookieJar;
+use shared::{error_code, paths::CSRF_HEADER};
+
+use crate::{
+    auth_utils::{TokenError, TokenType, ACCESS_COOKIE},
+    errors::{AppError, AppResult},
+    models::User,
+    services::sessions,
+    state::AppState,
+};
 
 #[derive(Clone)]
-pub struct AuthUser(pub User);
+pub struct CurrentUser {
+    pub session_id: i64,
+    pub user: Arc<User>,
+}
 
-#[async_trait]
-impl<S> FromRequestParts<S> for AuthUser
-where
-    S: Send + Sync,
-{
-    type Rejection = AppError;
-
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        if let Some(user) = parts.extensions.get::<User>() {
-            return Ok(AuthUser(user.clone()));
-        }
-        Err(AppError::Auth("Not authenticated".to_string()))
+impl CurrentUser {
+    pub fn id(&self) -> i64 {
+        self.user.id
     }
 }
 
-pub async fn auth_middleware(
-    State(pool): State<PgPool>,
+/// Lets a request through only with a valid access token of a live session, and state
+/// changes only with the CSRF token of that session.
+pub async fn require_session(
+    State(state): State<AppState>,
     mut request: Request,
     next: Next,
-) -> Result<Response, AppError> {
-    let auth_header = request
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|h| h.to_str().ok())
-        .and_then(|h| h.strip_prefix("Bearer "));
-
-    let token = match auth_header {
-        Some(t) => t,
-        None => return Err(AppError::Auth("Missing authorization header".to_string())),
-    };
-
-    let username = get_token_username(token)?;
-    let user = sqlx::query_as!(
-        User,
-        r#"SELECT id, username, email, password_hash, role, is_active, created_at, updated_at
-           FROM users WHERE username = $1"#, username
-    ).fetch_optional(&pool).await?.ok_or_else(|| AppError::Auth("User not found".to_string()))?;
-
-    if !user.is_active {
-        return Err(AppError::Forbidden("Account is inactive".to_string()));
+) -> AppResult<Response> {
+    let current = authenticate(&state, request.headers()).await?;
+    if !request.method().is_safe() {
+        verify_csrf(&state, current.session_id, request.headers())?;
     }
-
-    let session_valid = sqlx::query!(
-        "SELECT 1 FROM sessions WHERE user_id = $1 AND token_hash = $2 AND revoked_at IS NULL AND expires_at > NOW()",
-        user.id, generate_token_hash(token)
-    ).fetch_optional(&pool).await?.is_some();
-
-    if !session_valid {
-        return Err(AppError::Auth("Session expired or revoked".to_string()));
-    }
-
-    request.extensions_mut().insert(user.clone());
+    request.extensions_mut().insert(current);
     Ok(next.run(request).await)
 }
 
-pub async fn optional_auth_middleware(
-    State(pool): State<PgPool>,
+/// For routes that also work signed out. Whoever is signed in is recognized, and
+/// anything else counts as signed out.
+pub async fn optional_session(
+    State(state): State<AppState>,
     mut request: Request,
     next: Next,
-) -> Response {
-    let auth_header = request
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|h| h.to_str().ok())
-        .and_then(|h| h.strip_prefix("Bearer "));
-
-    if let Some(token) = auth_header {
-        if let Ok(username) = get_token_username(token) {
-            if let Ok(Some(user)) = sqlx::query_as!(
-                User,
-                r#"SELECT id, username, email, password_hash, role, is_active, created_at, updated_at
-                   FROM users WHERE username = $1 AND is_active = true"#, username
-            ).fetch_optional(&pool).await {
-                let session_valid = sqlx::query!(
-                    "SELECT 1 FROM sessions WHERE user_id = $1 AND token_hash = $2 AND revoked_at IS NULL AND expires_at > NOW()",
-                    user.id, generate_token_hash(token)
-                ).fetch_optional(&pool).await.unwrap_or(None).is_some();
-
-                if session_valid {
-                    request.extensions_mut().insert(user);
-                }
-            }
+) -> AppResult<Response> {
+    match authenticate(&state, request.headers()).await {
+        Ok(current) => {
+            request.extensions_mut().insert(current);
         }
+        Err(AppError::Request { status: StatusCode::UNAUTHORIZED, .. }) => {}
+        Err(error) => return Err(error),
     }
-    next.run(request).await
+    Ok(next.run(request).await)
+}
+
+pub async fn authenticate(state: &AppState, headers: &HeaderMap) -> AppResult<CurrentUser> {
+    let jar = CookieJar::from_headers(headers);
+    let token = jar.get(ACCESS_COOKIE).ok_or_else(AppError::unauthenticated)?;
+    let claims = state.tokens.verify(token.value(), TokenType::Access).map_err(|error| match error {
+        TokenError::Expired => {
+            AppError::new(StatusCode::UNAUTHORIZED, error_code::TOKEN_EXPIRED, "Your session has to be renewed.")
+        }
+        TokenError::Invalid => AppError::unauthenticated(),
+    })?;
+    let user_id = claims.user_id().ok_or_else(AppError::unauthenticated)?;
+    // Asking the database every time is what makes a revoked session end immediately.
+    let user = sessions::active_user(&state.pool, claims.sid, user_id)
+        .await?
+        .ok_or_else(AppError::session_ended)?;
+    Ok(CurrentUser { session_id: claims.sid, user: Arc::new(user) })
+}
+
+pub fn verify_csrf(state: &AppState, session_id: i64, headers: &HeaderMap) -> AppResult<()> {
+    let presented = headers.get(CSRF_HEADER).map(|value| value.as_bytes()).unwrap_or_default();
+    if state.tokens.is_csrf_token(session_id, presented) {
+        Ok(())
+    } else {
+        Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            error_code::CSRF_INVALID,
+            "This page is out of date. Reload it and try again.",
+        ))
+    }
 }

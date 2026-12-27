@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH abandoned AS (\n             DELETE FROM upload_sessions WHERE id = $1 AND completed_at IS NULL RETURNING storage_key, owner_id\n         )\n         INSERT INTO object_deletions (storage_key, owner_id) SELECT storage_key, owner_id FROM abandoned",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7123cc804c473d499c828c43d1eef8f81d597cdb1d89a83f52f921be4b39ee06"
+}

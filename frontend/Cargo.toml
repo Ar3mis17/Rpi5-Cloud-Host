@@ -1,39 +1,54 @@
 [package]
 name = "frontend"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
 
-[lib]
-crate-type = ["cdylib", "rlib"]
-path = "src/lib.rs"
+# A single WebAssembly program. Trunk compiles it and generates the JavaScript
+# that starts it, see index.html and Trunk.toml.
+[[bin]]
+name = "frontend"
+path = "src/main.rs"
 
 [dependencies]
+shared = { workspace = true }
+chrono = { workspace = true }
+console_error_panic_hook = { workspace = true }
+gloo-net = { workspace = true }
+gloo-timers = { workspace = true }
+js-sys = { workspace = true }
 leptos = { workspace = true }
-leptos_router = { workspace = true }
 leptos_meta = { workspace = true }
-leptos-use = { workspace = true }
-gloo = { workspace = true }
+leptos_router = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
-web-sys = { workspace = true }
-js-sys = { workspace = true }
-console_error_panic_hook = { workspace = true }
-wasm-logger = { workspace = true }
-serde = { workspace = true, features = ["derive"] }
-serde_json = { workspace = true }
-serde_with = { workspace = true }
-uuid = { workspace = true, features = ["v4", "serde"] }
-chrono = { workspace = true, features = ["serde"] }
-shared = { path = "../shared" }
-thiserror = { workspace = true }
-validator = { workspace = true, features = ["derive"] }
-url = { workspace = true }
 
-[profile.release]
-lto = true
-opt-level = "z"
-codegen-units = 1
-panic = "abort"
-
-[profile.dev]
-panic = "abort"
+[dependencies.web-sys]
+workspace = true
+features = [
+    "Blob",
+    "Clipboard",
+    "console",
+    "Crypto",
+    "DataTransfer",
+    "Document",
+    "DragEvent",
+    "Element",
+    "File",
+    "FileList",
+    "HtmlAnchorElement",
+    "HtmlDialogElement",
+    "HtmlElement",
+    "HtmlInputElement",
+    "KeyboardEvent",
+    "Location",
+    "Navigator",
+    "Storage",
+    "StorageEvent",
+    "SubtleCrypto",
+    "Window",
+]

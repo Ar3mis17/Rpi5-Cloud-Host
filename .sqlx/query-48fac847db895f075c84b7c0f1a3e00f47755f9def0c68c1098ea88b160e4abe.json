@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name, (\n               SELECT parent.id FROM files parent\n               WHERE parent.id = files.parent_id AND parent.deleted_at IS NULL\n           ) AS \"parent_id?\"\n           FROM files\n           WHERE id = $1 AND owner_id = $2 AND deleted_at IS NOT NULL AND trash_root_id = id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "parent_id?",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "48fac847db895f075c84b7c0f1a3e00f47755f9def0c68c1098ea88b160e4abe"
+}

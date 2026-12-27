@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name FROM files\n             WHERE owner_id = $1 AND COALESCE(parent_id, 0) = COALESCE($2::bigint, 0) AND deleted_at IS NULL\n               AND name = ANY($3)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7d0d59171230bd01e419440ba16809311787cef9af43352e1cf957e93f535ba2"
+}

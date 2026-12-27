@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT storage_key AS \"storage_key!\" FROM object_deletions\n           UNION SELECT storage_key FROM upload_sessions WHERE completed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "storage_key!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1aa4b793358c0aca1d228138bb85b9baebe71474657dafc83e5daa192c9687fe"
+}
