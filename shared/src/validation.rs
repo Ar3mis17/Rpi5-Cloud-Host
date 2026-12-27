@@ -199,7 +199,7 @@ mod tests {
 
     #[test]
     fn usernames() {
-        for ok in ["abc", "tanishq.s", "a_b-c", "नमस्ते123"] {
+        for ok in ["abc", "grace.h", "a_b-c", "नमस्ते123"] {
             // Devanagari vowel signs are not alphanumeric, so that one is refused.
             let expected = ok.chars().all(|c| c.is_alphanumeric() || "._-".contains(c));
             assert_eq!(check_username(ok).is_ok(), expected, "{ok}");
