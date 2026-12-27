@@ -121,6 +121,15 @@ AR3MIS_CADDY_CA=${root}/root.crt
     return run(path.join(this.app, 'scripts', name), args, { cwd: this.app });
   }
 
+  /**
+   * What the README does with sudo. The files of the database belong to a user that only
+   * exists in its container, so whoever runs the tests may not even read them.
+   */
+  asRoot(...command) {
+    const container = ['run', '--rm', '--volume', `${this.root}:${this.root}`, POSTGRES_IMAGE];
+    return succeed('docker', [...container, ...command]);
+  }
+
   psql(input) {
     const command = 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -qAt -v ON_ERROR_STOP=1';
     return succeed('docker', ['exec', '-i', `${this.name}-db`, 'sh', '-c', command], { input });
@@ -227,9 +236,7 @@ AR3MIS_CADDY_CA=${root}/root.crt
       return;
     }
     await this.removeContainers();
-    // The database belongs to a user that only exists in its container.
-    const remove = ['run', '--rm', '--volume', `${this.root}:/root-of-test`, POSTGRES_IMAGE];
-    await succeed('docker', [...remove, 'rm', '-rf', '/root-of-test/mnt']);
+    await this.asRoot('rm', '-rf', `${this.root}/mnt`);
     await rm(this.root, { recursive: true });
   }
 }

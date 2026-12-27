@@ -1,7 +1,7 @@
 // The way through "Upgrade from the FastAPI version" in the README, and back again.
 
 import { execFile } from 'node:child_process';
-import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { expect, sha256, test } from '../support.js';
@@ -75,7 +75,7 @@ test('backups of the former scripts can be restored', async () => {
 test('accounts and files survive the upgrade', async () => {
   // The copy to go back to.
   await site.compose('stop');
-  await promisify(execFile)('cp', ['-a', `${site.data}/postgres`, `${site.data}/postgres.before-upgrade`]);
+  await site.asRoot('cp', '--archive', `${site.data}/postgres`, `${site.data}/postgres.before-upgrade`);
 
   // Starting right away changes nothing, but says what to do.
   await site.compose('up', '--detach', '--wait', 'db');
@@ -114,8 +114,8 @@ test('accounts and files survive the upgrade', async () => {
 
 test('the former database can be put back', async () => {
   await site.compose('stop');
-  await rename(`${site.data}/postgres`, `${site.data}/postgres.after-upgrade`);
-  await rename(`${site.data}/postgres.before-upgrade`, `${site.data}/postgres`);
+  await site.asRoot('mv', `${site.data}/postgres`, `${site.data}/postgres.after-upgrade`);
+  await site.asRoot('mv', `${site.data}/postgres.before-upgrade`, `${site.data}/postgres`);
   await site.compose('up', '--detach', '--wait', 'db');
   expect(await site.psql(OLD_TABLES)).toBe('2|5|0001_initial\n');
   expect(await site.psql(`SELECT count(*) FROM pg_tables WHERE schemaname = 'legacy_fastapi'`)).toBe('0\n');
