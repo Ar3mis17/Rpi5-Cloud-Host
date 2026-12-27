@@ -98,6 +98,11 @@ impl ApiError {
                     error_code::SERVICE_UNAVAILABLE,
                     "The server is not available at the moment. Try again in a while.",
                 ),
+                // For example the address that Vercel gives the app, where only the app is.
+                404 | 405 => Self::new(
+                    UNEXPECTED_ANSWER,
+                    "There is no Ar3mis Cloud server at this address. Open the app at the address of your server.",
+                ),
                 _ => Self::unexpected(),
             };
         };
@@ -709,6 +714,7 @@ mod tests {
         assert!(proxy.is_temporary());
         let website = ApiError::from_answer(404, None, "<!DOCTYPE html>");
         assert!(website.is(UNEXPECTED_ANSWER) && !website.is_temporary());
+        assert!(website.message.contains("no Ar3mis Cloud server"));
         assert!(parse::<StorageQuota>("<!DOCTYPE html>")
             .unwrap_err()
             .is(UNEXPECTED_ANSWER));
