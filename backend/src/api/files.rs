@@ -213,7 +213,7 @@ pub struct StoredFile {
 
 /// Streams a file that the caller is allowed to read. Supports HEAD and byte ranges, so
 /// browsers can continue interrupted downloads.
-pub async fn send(state: &AppState, file: StoredFile, request: Request) -> AppResult<Response> {
+pub async fn send(state: &AppState, file: StoredFile, mut request: Request) -> AppResult<Response> {
     let path = state
         .storage
         .object_path(file.owner_id, &file.storage_key)?;
@@ -236,6 +236,10 @@ pub async fn send(state: &AppState, file: StoredFile, request: Request) -> AppRe
         ));
     }
 
+    if file.size_bytes == 0 {
+        // No part of nothing can be asked for, but the whole of it can.
+        request.headers_mut().remove(header::RANGE);
+    }
     let mime = file
         .mime_type
         .parse()

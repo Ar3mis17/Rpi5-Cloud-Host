@@ -214,6 +214,10 @@ async fn an_empty_file_is_a_file() {
         (download.body.len(), download.header("content-length")),
         (0, "0")
     );
+    // The app tries downloads out with the first byte, which this file does not have.
+    let request = ada.request(Method::GET, &paths::file_download(file.id));
+    let trial = Reply::to(request.header("range", "bytes=0-0")).await;
+    assert_eq!((trial.status, trial.body.len()), (200, 0));
 }
 
 #[tokio::test]

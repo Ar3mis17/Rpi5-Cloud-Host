@@ -39,6 +39,8 @@ const PARALLEL_UPLOADS: usize = 2;
 /// Seconds to wait before trying again when the server cannot be reached. After the last
 /// one, the user has to decide.
 const RETRY_DELAYS: [u32; 9] = [1, 2, 4, 8, 15, 30, 30, 30, 30];
+/// Error code for a file with another content than what the server already has.
+const OTHER_CONTENT: &str = "OTHER_CONTENT";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Phase {
@@ -253,6 +255,13 @@ impl Uploads {
                 upload.phase.set(Phase::Stored);
                 self.on_stored.run(());
             }
+            Err(error) if error.is(OTHER_CONTENT) => {
+                let mut details = upload.details.borrow_mut();
+                details.file = None;
+                details.is_unverified = true;
+                self.toasts.error(error.message);
+                upload.phase.set(Phase::NeedsFile);
+            }
             Err(error) => upload.phase.set(match error.code.as_str() {
                 error_code::NAME_CONFLICT => Phase::NameTaken,
                 error_code::PARENT_NOT_FOUND => Phase::FolderGone,
@@ -456,10 +465,7 @@ impl Uploads {
                 let content = chunk_of(file, upload.size, plan.chunk_size, number)?;
                 match device::sha256(&content).await {
                     Some(actual) if actual == *expected => {}
-                    Some(_) => {
-                        upload.details.borrow_mut().file = None;
-                        return Err(ApiError::new(LOCAL, DIFFERENT_CONTENT));
-                    }
+                    Some(_) => return Err(other_content(upload)),
                     // This browser cannot compare. Then everything is sent again, and
                     // the server refuses whatever differs from what it has.
                     None => {
@@ -503,9 +509,7 @@ impl Uploads {
                 upload.received.set(receipt.received_bytes);
                 Ok(())
             }
-            Err(error) if error.is(error_code::CHUNK_CONFLICT) => {
-                Err(ApiError::new(LOCAL, DIFFERENT_CONTENT))
-            }
+            Err(error) if error.is(error_code::CHUNK_CONFLICT) => Err(other_content(upload)),
             Err(error) => Err(error),
         }
     }
@@ -541,12 +545,17 @@ struct Plan {
     missing: Vec<i64>,
 }
 
-const DIFFERENT_CONTENT: &str =
-    "This is not the file that was uploaded before, or it has changed since. \
-                                 Cancel this upload and add the file again.";
-const UNREADABLE: &str =
-    "The file cannot be read any more. It was probably changed, moved or deleted. \
-                          Cancel this upload and add the file again.";
+const UNREADABLE: &str = "The file cannot be read any more. It was probably changed, moved or \
+                          deleted. Cancel this upload and add the file again.";
+
+fn other_content(upload: &Upload) -> ApiError {
+    let message = format!(
+        "This \"{}\" is not the file that was uploaded before, or it has changed since. \
+         Choose the original, or cancel the upload and add the file again.",
+        upload.name
+    );
+    ApiError::new(OTHER_CONTENT, &message)
+}
 
 fn stop(upload: &Upload) {
     if let Some(task) = upload.details.borrow_mut().task.take() {

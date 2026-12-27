@@ -1,0 +1,8 @@
+# What the browser tests change about compose.local.yaml.
+services:
+  api:
+    environment:
+      # Small, so that a small file has several.
+      AR3MIS_UPLOAD_CHUNK_SIZE_MB: "1"
+      # All tests come from one address and sign in much more often than people do.
+      AR3MIS_AUTH_RATE_LIMIT_ATTEMPTS: "10000"

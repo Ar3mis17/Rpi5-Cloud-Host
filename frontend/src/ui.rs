@@ -375,6 +375,13 @@ pub fn TextField(
                 .map(|text| text.encode_utf16().count() as u32);
             // In a dialog this has to wait until the dialog is open.
             request_animation_frame(move || {
+                // Whoever is faster has already begun to type somewhere.
+                let is_typing = document()
+                    .active_element()
+                    .is_some_and(|element| element.tag_name() == "INPUT");
+                if is_typing {
+                    return;
+                }
                 let _ = input.focus();
                 match end {
                     Some(end) => drop(input.set_selection_range(0, end)),
@@ -463,13 +470,17 @@ pub fn Submit(form: Form, label: &'static str, busy_label: &'static str) -> impl
 
 /// Closes the dialog that a component is shown in.
 #[derive(Clone, Copy)]
-pub struct CloseDialog(NodeRef<html::Dialog>);
+pub struct CloseDialog {
+    node: NodeRef<html::Dialog>,
+    on_closed: Callback<()>,
+}
 
 impl CloseDialog {
     /// Closing it, instead of just removing it, returns the focus to where it was before.
     pub fn close(self) {
-        if let Some(dialog) = self.0.try_get_untracked().flatten() {
+        if let Some(dialog) = self.node.try_get_untracked().flatten() {
             dialog.close();
+            self.on_closed.run(());
         }
     }
 }
@@ -484,7 +495,7 @@ pub fn Dialog(
     children: Children,
 ) -> impl IntoView {
     let node = NodeRef::<html::Dialog>::new();
-    let handle = CloseDialog(node);
+    let handle = CloseDialog { node, on_closed };
     provide_context(handle);
     Effect::new(move |_| {
         if let Some(dialog) = node.get() {
@@ -494,8 +505,14 @@ pub fn Dialog(
             });
         }
     });
+    // When somebody presses Escape. The event that follows once the browser has closed the
+    // dialog comes too late: by then, the next one may already be open.
+    let cancel = move |event: ev::Event| {
+        event.prevent_default();
+        handle.close();
+    };
     view! {
-        <dialog node_ref=node aria-labelledby="dialog-title" on:close=move |_| on_closed.run(())>
+        <dialog node_ref=node aria-labelledby="dialog-title" on:cancel=cancel>
             <header>
                 <h2 id="dialog-title">{title}</h2>
                 <IconButton glyph=Glyph::Close label="Close" on_press=move || handle.close()/>

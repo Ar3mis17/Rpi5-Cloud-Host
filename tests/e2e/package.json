@@ -1,0 +1,11 @@
+{
+  "name": "ar3mis-cloud-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test --project=restarts && playwright test --project=desktop --project=phone"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}

@@ -138,7 +138,21 @@ struct Call<'a> {
     method: Method,
     path: &'a str,
     payload: Payload<'a>,
+    /// Asks for no more than the first byte of a file.
+    is_trial: bool,
     timeout_ms: u32,
+}
+
+impl<'a> Call<'a> {
+    fn new(method: Method, path: &'a str) -> Self {
+        Self {
+            method,
+            path,
+            payload: Payload::Empty,
+            is_trial: false,
+            timeout_ms: 30 * SECOND,
+        }
+    }
 }
 
 /// Stops a request when it takes too long, and also when nobody waits for it any more.
@@ -203,6 +217,9 @@ impl Api {
             );
         if let Some(token) = self.session.csrf_token() {
             request = request.header(paths::CSRF_HEADER, &token);
+        }
+        if call.is_trial {
+            request = request.header("Range", "bytes=0-0");
         }
         let request = match &call.payload {
             Payload::Empty => request.build(),
@@ -305,12 +322,7 @@ impl Api {
     }
 
     async fn renew_now(self) -> ApiResult {
-        let call = Call {
-            method: Method::POST,
-            path: paths::AUTH_REFRESH,
-            payload: Payload::Empty,
-            timeout_ms: 30 * SECOND,
-        };
+        let call = Call::new(Method::POST, paths::AUTH_REFRESH);
         let mut result = self.attempt(&call).await;
         if result
             .as_ref()
@@ -338,23 +350,12 @@ impl Api {
     }
 
     async fn session_info(self) -> ApiResult<SessionInfo> {
-        let call = Call {
-            method: Method::GET,
-            path: paths::AUTH_SESSION,
-            payload: Payload::Empty,
-            timeout_ms: 30 * SECOND,
-        };
+        let call = Call::new(Method::GET, paths::AUTH_SESSION);
         parse(&self.attempt(&call).await?)
     }
 
     async fn request(self, method: Method, path: &str) -> ApiResult<String> {
-        self.send(Call {
-            method,
-            path,
-            payload: Payload::Empty,
-            timeout_ms: 30 * SECOND,
-        })
-        .await
+        self.send(Call::new(method, path)).await
     }
 
     async fn request_with(
@@ -366,10 +367,8 @@ impl Api {
         let json = serde_json::to_string(body)
             .map_err(|error| ApiError::new(LOCAL, &error.to_string()))?;
         self.send(Call {
-            method,
-            path,
             payload: Payload::Json(json),
-            timeout_ms: 30 * SECOND,
+            ..Call::new(method, path)
         })
         .await
     }
@@ -541,8 +540,13 @@ impl Api {
 
     /// A download is not a request of this app but of the browser, which would show an
     /// error as a page of its own. So it is tried out first, which also renews the session.
+    /// HEAD would not do for this, because its answers never say what is wrong.
     async fn download(self, path: &str) -> ApiResult {
-        self.request(Method::HEAD, path).await?;
+        self.send(Call {
+            is_trial: true,
+            ..Call::new(Method::GET, path)
+        })
+        .await?;
         device::download(&format!("{BASE}{path}"));
         Ok(())
     }
@@ -603,10 +607,9 @@ impl Api {
         parse(
             &self
                 .send(Call {
-                    method: Method::POST,
-                    path: &path,
                     payload,
                     timeout_ms: 10 * MINUTE,
+                    ..Call::new(Method::POST, &path)
                 })
                 .await?,
         )
@@ -625,10 +628,9 @@ impl Api {
         parse(
             &self
                 .send(Call {
-                    method: Method::POST,
-                    path: &path,
                     payload,
                     timeout_ms: 10 * MINUTE,
+                    ..Call::new(Method::POST, &path)
                 })
                 .await?,
         )

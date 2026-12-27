@@ -8,7 +8,7 @@
 !backend
 !shared
 !frontend
-!caddy/config
+!docker
 
 **/.env
 **/.env.*
