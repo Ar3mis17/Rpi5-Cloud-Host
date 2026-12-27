@@ -2,7 +2,8 @@
 
 # Same version as in rust-toolchain.toml.
 FROM rust:1.100.1-slim-bookworm AS toolchain
-# Compilers running at the same time. Fewer need less memory.
+# Compilers running at the same time. Fewer need less memory, but even a single one needs 2.3 GB
+# for one of the libraries of Trunk.
 ARG BUILD_JOBS=default
 ENV CARGO_NET_RETRY=5 CARGO_BUILD_JOBS=$BUILD_JOBS
 RUN rustup target add wasm32-unknown-unknown

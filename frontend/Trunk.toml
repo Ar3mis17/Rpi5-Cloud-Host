@@ -8,6 +8,9 @@ dist = "dist"
 locked = true
 # Leaves out the inline script that would normally start the app. boot.js does that.
 pattern_script = ""
+# The names of the two files that boot.js loads. Trunk's own links would have Safari load the
+# program twice, because it does not reuse files that are preloaded for a script.
+pattern_preload = '<link rel="modulepreload" href="{base}{js}"><meta name="program" content="{base}{wasm}">'
 # Used with --release. Defined in the Cargo.toml of the workspace.
 cargo_profile = "wasm-release"
 

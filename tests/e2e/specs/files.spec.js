@@ -16,10 +16,33 @@ test('the servers answer under one address', async ({ request, visitor }) => {
   expect((await request.get('/frontend-0123456789abcdef_bg.wasm')).status()).toBe(404);
 
   const ada = await visitor('ada');
+  const programs = [];
+  ada.page.on('request', (request) => {
+    if (request.url().endsWith('.wasm')) programs.push(request.url());
+  });
   const wasm = ada.page.waitForResponse(/\.wasm$/);
   await ada.page.goto('/not/a/page');
   await expect(ada.heading('Page not found')).toBeVisible();
   expect((await wasm).headers()['content-type']).toBe('application/wasm');
+  expect(programs, 'loaded once').toHaveLength(1);
+});
+
+test('the page says when the app does not load', async ({ visitor }) => {
+  const ada = await visitor('ada');
+  ada.tolerate(/./);
+  const problems = [
+    (route) => route.abort(),
+    (route) => route.fulfill({ status: 404, body: 'Not found' }),
+    (route) => route.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html><p>Another page' }),
+  ];
+  for (const problem of problems) {
+    await ada.page.route(/\.wasm$/, problem);
+    await ada.page.goto('/');
+    await expect(ada.page.getByRole('status')).toContainText('The app could not be loaded.');
+    await ada.page.unroute(/\.wasm$/);
+  }
+  await ada.page.reload();
+  await expect(ada.heading('Sign in')).toBeVisible();
 });
 
 test('folders in folders', async ({ visitor }) => {

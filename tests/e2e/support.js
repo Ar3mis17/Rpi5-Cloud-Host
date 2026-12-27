@@ -173,12 +173,30 @@ export class Visitor {
   }
 }
 
+/**
+ * Playwright loses track of some pages in Firefox if they come with this header, and then
+ * waits forever for a page that is there. The production tests check the header.
+ */
+async function withoutOpenerPolicy(context) {
+  await context.route(
+    (url) => !url.pathname.startsWith('/api/') && !url.pathname.includes('.'),
+    async (route) => {
+      // Firefox accepts a compression that Playwright cannot unpack.
+      const request = { ...route.request().headers(), 'accept-encoding': 'identity' };
+      const response = await route.fetch({ headers: request });
+      const { 'cross-origin-opener-policy': _, ...headers } = response.headers();
+      await route.fulfill({ response, headers });
+    },
+  );
+}
+
 export const test = base.extend({
   /** Opens another browser window, with nothing in common with the ones before. */
   visitor: async ({ browser }, use) => {
     const visitors = [];
     await use(async (name) => {
       const context = await browser.newContext();
+      if (browser.browserType().name() === 'firefox') await withoutOpenerPolicy(context);
       const visitor = new Visitor(await context.newPage(), name);
       visitors.push(visitor);
       return visitor;

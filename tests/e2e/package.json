@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "playwright test --project=restarts && playwright test --project=desktop --project=phone",
+    "test:engines": "playwright test --project=firefox --project=iphone",
     "test:production": "playwright test --config production.config.js"
   },
   "devDependencies": {

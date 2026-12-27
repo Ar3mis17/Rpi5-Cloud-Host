@@ -66,6 +66,7 @@ test('Caddy brings the app from Vercel and the API together', async () => {
   expect(page.status).toBe(200);
   expect(page.headers).toMatchObject({
     'content-type': 'text/html; charset=utf-8',
+    'cross-origin-opener-policy': 'same-origin',
     'x-content-type-options': 'nosniff',
     'strict-transport-security': 'max-age=31536000',
   });
@@ -214,7 +215,10 @@ test('a backup brings back what was lost since', async ({ visitor }) => {
 test('the app can also come from this computer', async ({ visitor }) => {
   await site.startCaddy({ AR3MIS_FRONTEND: 'local', AR3MIS_VERCEL_URL: 'http://unused.invalid' });
   const page = await site.get('/dashboard/shared');
-  expect(page).toMatchObject({ status: 200, headers: { 'x-content-type-options': 'nosniff' } });
+  expect(page).toMatchObject({
+    status: 200,
+    headers: { 'cross-origin-opener-policy': 'same-origin', 'x-content-type-options': 'nosniff' },
+  });
   expect((await site.get('/frontend-0000000000000000.js')).status).toBe(404);
   const grace = await known(visitor, 'grace');
   await grace.signIn();

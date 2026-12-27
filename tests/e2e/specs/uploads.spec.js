@@ -16,8 +16,9 @@ test('files come back exactly as they were', async ({ visitor }) => {
   await expect(ada.uploads.getByRole('status')).toHaveText('5 files stored on the server');
   for (const { name, buffer } of files) {
     const saved = await ada.download(ada.button(`Download ${name}`));
-    // Quotation marks are not possible in file names everywhere, so Chromium replaces them.
-    expect(saved.name).toBe(name.replaceAll('"', '_'));
+    // Browsers replace what is a problem on some computers, Firefox also the percent sign.
+    const saveable = (text) => text.replaceAll(/["%]/g, '_');
+    expect(saveable(saved.name)).toBe(saveable(name));
     expect(sha256(saved.content)).toBe(sha256(buffer));
   }
 });

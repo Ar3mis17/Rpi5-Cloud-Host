@@ -1,10 +1,12 @@
 // Starts the app. This is a file of its own because the Content-Security-Policy does not
-// allow scripts inside the page. Trunk has put links to the program into the head.
-const address = (selector) => document.querySelector(selector).href;
+// allow scripts inside the page. Trunk puts the names of the two files into the head.
+const script = document.querySelector("link[rel=modulepreload]").href;
+const program = document.querySelector("meta[name=program]").content;
 
 try {
-  const program = await import(address("link[rel=modulepreload]"));
-  await program.default({ module_or_path: address("link[rel=preload][as=fetch]") });
+  // The browser compiles the program while it is still arriving.
+  const [{ default: start }, response] = await Promise.all([import(script), fetch(program)]);
+  await start({ module_or_path: response });
 } catch (error) {
   console.error(error);
   const message = document.getElementById("boot-message");

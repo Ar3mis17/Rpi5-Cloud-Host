@@ -145,13 +145,26 @@ test('until the file is deleted', async ({ visitor }) => {
   await expect(guest.page.getByText('no longer shared')).toBeVisible();
 });
 
-test('the link can be copied', async ({ visitor }) => {
+test('the link can be copied', async ({ browserName, visitor }) => {
   const ada = await visitor('ada');
-  await ada.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const chromium = browserName === 'chromium';
+  if (chromium) {
+    await ada.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  }
   await prepare(ada, file('a.txt', 1));
   await ada.dialog.getByLabel('Anyone with the link').check();
   const link = await createdLink(ada);
   await ada.dialog.getByRole('status').getByRole('button', { name: 'Copy link' }).click();
   await expect(ada.page.getByText('Link copied.')).toBeVisible();
-  expect(await ada.page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+
+  if (chromium) {
+    expect(await ada.page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+  } else {
+    // The other engines do not let a test read the clipboard, but paste.
+    await ada.page.keyboard.press('Escape');
+    await ada.button('New folder').click();
+    await expect(ada.field('Name')).toBeFocused();
+    await ada.page.keyboard.press('ControlOrMeta+V');
+    await expect(ada.field('Name')).toHaveValue(link);
+  }
 });

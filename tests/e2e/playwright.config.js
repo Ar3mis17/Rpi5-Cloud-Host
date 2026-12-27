@@ -28,5 +28,8 @@ export default defineConfig({
       use: { viewport: { width: 1280, height: 800 } },
     },
     { name: 'phone', testIgnore: 'restarts.spec.js', use: { ...devices['Pixel 7'] } },
+    // The other two engines. Safari uses WebKit, on iPhones as well.
+    { name: 'firefox', testIgnore: 'restarts.spec.js', use: { ...devices['Desktop Firefox'] } },
+    { name: 'iphone', testIgnore: 'restarts.spec.js', use: { ...devices['iPhone 15'] } },
   ],
 });

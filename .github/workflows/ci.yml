@@ -52,9 +52,12 @@ jobs:
           cache-dependency-path: tests/e2e/package-lock.json
       - run: npm ci
         working-directory: tests/e2e
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps
         working-directory: tests/e2e
       - run: npm test
+        working-directory: tests/e2e
+      - name: The same in Firefox and WebKit
+        run: npm run test:engines
         working-directory: tests/e2e
       - uses: actions/upload-artifact@v6
         if: failure()

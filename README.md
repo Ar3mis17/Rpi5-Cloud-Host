@@ -109,13 +109,20 @@ what they need, with other names and ports, and remove it afterwards.
 | Command | What it checks | Needs |
 | --- | --- | --- |
 | `scripts/test.sh` | Configuration files, formatting, Clippy, unit tests, the API with a real database and real files | Rust, Docker |
-| `npm test` in `tests/e2e` | The app in a real browser, at desktop and phone size, with interrupted uploads and restarts | Node 22 or newer, Docker |
+| `npm test` in `tests/e2e` | The app in a real browser (Chromium), at desktop and phone size, with interrupted uploads and restarts | Node 22 or newer, Docker |
+| `npm run test:engines` in `tests/e2e` | The same without the restarts in Firefox and in WebKit, the engine of Safari | Node 22 or newer, Docker |
 | `npm run test:production` in `tests/e2e` | The instructions below: installation, HTTPS through Caddy, outage, backup, restore, upgrade from FastAPI | Node 22 or newer, Docker |
 
 Once before the first browser test:
 
 ```bash
 cd tests/e2e && npm ci && npx playwright install chromium
+```
+
+For `test:engines`, also the other two. This installs system packages and asks for your password:
+
+```bash
+cd tests/e2e && npx playwright install --with-deps firefox webkit
 ```
 
 The quickest check that files survive everything, a smoke test of one minute after the images
@@ -272,8 +279,9 @@ API under that address, and the app says so.
 <summary>The app from the Raspberry Pi instead, without Vercel</summary>
 
 The app consists of files that are the same for every computer. So this also works on a faster one,
-from where you copy the directory to the Raspberry Pi. On the Raspberry Pi itself, limit the
-memory with `--build-arg BUILD_JOBS=2`.
+from where you copy the directory to the Raspberry Pi. On the Raspberry Pi itself, add
+`--build-arg BUILD_JOBS=1` and make sure that `free -h` shows 2.5 GB as available: one of the tools
+needs that much memory to be compiled, but only the first time.
 
 ```bash
 rm -rf /tmp/ar3mis-app && docker build --file docker/web.Dockerfile --target files --output /tmp/ar3mis-app .
