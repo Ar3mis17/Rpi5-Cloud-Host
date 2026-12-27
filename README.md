@@ -35,9 +35,10 @@ Browser ── HTTPS ──► Caddy ──┬── /api, /health ──► API
 ## Try it out
 
 You need Docker with Compose, on Linux, macOS or Windows. Nothing else has to be installed.
+`--depth 1` leaves out the history, which contains several hundred megabytes of old build results.
 
 ```bash
-git clone https://github.com/Ar3mis17/Rpi5-Cloud-Host.git ar3mis-cloud
+git clone --depth 1 https://github.com/Ar3mis17/Rpi5-Cloud-Host.git ar3mis-cloud
 ```
 
 ```bash
@@ -191,7 +192,7 @@ sudo install -d -o "$USER" -g "$USER" /opt/ar3mis-cloud
 ```
 
 ```bash
-git clone https://github.com/Ar3mis17/Rpi5-Cloud-Host.git /opt/ar3mis-cloud
+git clone --depth 1 https://github.com/Ar3mis17/Rpi5-Cloud-Host.git /opt/ar3mis-cloud
 ```
 
 ```bash
