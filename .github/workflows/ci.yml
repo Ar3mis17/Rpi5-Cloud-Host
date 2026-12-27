@@ -1,0 +1,102 @@
+# Runs every check for every change. It knows no passwords and deploys nothing.
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  code:
+    name: Code and configuration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/bin/cargo-sqlx
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            target
+          key: code-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: Install the version of Rust in rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Configuration, formatting, Clippy, unit tests and tests of the API
+        run: scripts/test.sh
+      - name: What .sqlx says about the queries
+        run: |
+          command -v cargo-sqlx || cargo install --locked --no-default-features --features rustls,postgres sqlx-cli@0.8.6
+          scripts/sqlx-prepare.sh --check
+
+  # The images of the local stack, and everything a person does with them in a browser.
+  browser:
+    name: Browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+      - run: npm ci
+        working-directory: tests/e2e
+      - run: npx playwright install --with-deps chromium
+        working-directory: tests/e2e
+      - run: npm test
+        working-directory: tests/e2e
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: browser
+          path: |
+            tests/e2e/playwright-report*
+            tests/e2e/test-results*
+          retention-days: 7
+
+  # Installing, updating, backing up and restoring as in the README, also with the processor
+  # architecture of the Raspberry Pi. GitHub offers these computers for public repositories.
+  production:
+    name: Production setup (${{ matrix.architecture }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x86-64
+            runner: ubuntu-24.04
+          - architecture: ARM64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+      - run: npm ci
+        working-directory: tests/e2e
+      - run: npx playwright install --with-deps chromium
+        working-directory: tests/e2e
+      - run: npm run test:production
+        working-directory: tests/e2e
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: production-${{ matrix.architecture }}
+          path: |
+            tests/e2e/playwright-report*
+            tests/e2e/test-results*
+          retention-days: 7

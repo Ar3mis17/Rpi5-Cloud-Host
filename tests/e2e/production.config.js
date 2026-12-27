@@ -4,6 +4,7 @@ import { HOST, HTTPS_PORT } from './production/installation.js';
 /** Tests of what is installed on the Raspberry Pi. See production/installation.js. */
 export default defineConfig({
   testDir: 'production',
+  globalSetup: './production/setup.js',
   outputDir: 'test-results-production',
   forbidOnly: Boolean(process.env.CI),
   // The tests in a file continue where the one before has ended.

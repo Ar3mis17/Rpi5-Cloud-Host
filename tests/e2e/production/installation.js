@@ -10,7 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 const REPOSITORY = path.resolve(import.meta.dirname, '../../..');
-const BUILD = process.env.AR3MIS_E2E_BUILD !== '0';
+/** The finished app. Written by the setup, see build(). */
+const APP = path.join(REPOSITORY, 'tests/e2e/.app');
 /** The version on the Raspberry Pi. */
 const CADDY_IMAGE = process.env.AR3MIS_E2E_CADDY_IMAGE ?? 'caddy:2.8.4-alpine';
 const POSTGRES_IMAGE = 'postgres:17-bookworm';
@@ -101,7 +102,6 @@ AR3MIS_CADDY_CA=${root}/root.crt
         if (!source.startsWith(`${root}/`)) throw new Error(`The test would use ${source}`);
       }
     }
-    if (BUILD) await site.compose('build', 'api');
     return site;
   }
 
@@ -126,22 +126,16 @@ AR3MIS_CADDY_CA=${root}/root.crt
     return succeed('docker', ['exec', '-i', `${this.name}-db`, 'sh', '-c', command], { input });
   }
 
-  /** The app as `docker build --target files` writes it. */
-  async buildApp() {
-    const target = path.join(this.root, 'app');
-    if (BUILD) {
-      const build = ['build', '--file', 'docker/web.Dockerfile', '--target', 'files', '--output', target, '.'];
-      await succeed('docker', build, { cwd: this.app });
-    } else {
-      const container = (await succeed('docker', ['create', 'ar3mis-e2e-web'])).trim();
-      await succeed('docker', ['cp', `${container}:/srv`, target]);
-      await succeed('docker', ['rm', container]);
-    }
-    return target;
+  /** Builds what the tests install, with the commands from the README. */
+  async build() {
+    await this.compose('build', 'api');
+    await rm(APP, { recursive: true, force: true });
+    const app = ['build', '--file', 'docker/web.Dockerfile', '--target', 'files', '--output', APP, '.'];
+    await succeed('docker', app, { cwd: this.app });
   }
 
   /** Caddy with the configuration for the Raspberry Pi, and the stand-in for Vercel. */
-  async startCaddy(app, settings = {}) {
+  async startCaddy(settings = {}) {
     await succeed('docker', ['rm', '--force', `${this.name}-vercel`, `${this.name}-caddy`]);
     const values = {
       AR3MIS_SITE_ADDRESS: `https://${HOST}`,
@@ -157,14 +151,14 @@ AR3MIS_CADDY_CA=${root}/root.crt
       ...['--network', `${this.name}_ar3mis-cloud-internal`],
       ...['--publish', `127.0.0.1:${HTTPS_PORT}:443`, '--publish', '127.0.0.1:18480:80'],
       ...['--volume', `${this.app}/caddy/config:/etc/caddy:ro`],
-      ...['--volume', `${app}:/var/www/ar3mis-cloud:ro`],
+      ...['--volume', `${APP}:/var/www/ar3mis-cloud:ro`],
       ...['--tmpfs', '/var/caddy', '--tmpfs', '/var/log/caddy'],
       CADDY_IMAGE,
     ]);
     await succeed('docker', [
       ...['run', '--detach', '--name', `${this.name}-vercel`],
       ...['--network', `container:${this.name}-caddy`],
-      ...['--volume', `${REPOSITORY}/tests/e2e:${TESTS}:ro`, '--volume', `${app}:/app:ro`],
+      ...['--volume', `${REPOSITORY}/tests/e2e:${TESTS}:ro`, '--volume', `${APP}:/app:ro`],
       ...['--volume', `${this.app}/frontend/vercel.json:/vercel.json:ro`],
       ...[NODE_IMAGE, 'node', `${TESTS}/production/vercel.js`, '/vercel.json', '/app', '3000'],
     ]);

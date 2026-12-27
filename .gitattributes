@@ -1,0 +1,3 @@
+# The same line endings everywhere. Otherwise, a clone on Windows has scripts that Linux
+# cannot run and migrations that the database considers changed.
+* text=auto eol=lf

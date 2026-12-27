@@ -21,6 +21,7 @@ secrets/
 
 # Browser tests
 node_modules/
+/tests/e2e/.app/
 /tests/e2e/test-results*/
 /tests/e2e/playwright-report*/
 

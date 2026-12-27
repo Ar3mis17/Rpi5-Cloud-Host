@@ -9,13 +9,11 @@ test.describe.configure({ mode: 'serial' });
 
 /** Everything the tests need to know about each other. */
 let site;
-let app;
 const photo = file('Garden 🌻 2025.bin', 2 * CHUNK + 137);
 const API = 'http://127.0.0.1:18400';
 
 test.beforeAll(async () => {
   site = await Installation.prepare('production', { apiPort: 18400 });
-  app = await site.buildApp();
 });
 
 test.afterAll(async () => {
@@ -62,7 +60,7 @@ test('starts with nothing but the settings filled in', async () => {
 });
 
 test('Caddy brings the app from Vercel and the API together', async () => {
-  await site.startCaddy(app);
+  await site.startCaddy();
 
   const page = await site.get('/');
   expect(page.status).toBe(200);
@@ -214,7 +212,7 @@ test('a backup brings back what was lost since', async ({ visitor }) => {
 });
 
 test('the app can also come from this computer', async ({ visitor }) => {
-  await site.startCaddy(app, { AR3MIS_FRONTEND: 'local', AR3MIS_VERCEL_URL: 'http://unused.invalid' });
+  await site.startCaddy({ AR3MIS_FRONTEND: 'local', AR3MIS_VERCEL_URL: 'http://unused.invalid' });
   const page = await site.get('/dashboard/shared');
   expect(page).toMatchObject({ status: 200, headers: { 'x-content-type-options': 'nosniff' } });
   expect((await site.get('/frontend-0000000000000000.js')).status).toBe(404);
