@@ -3,9 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "playwright test --project=restarts && playwright test --project=desktop --project=phone"
+    "test": "playwright test --project=restarts && playwright test --project=desktop --project=phone",
+    "test:production": "playwright test --config production.config.js"
   },
   "devDependencies": {
-    "@playwright/test": "1.63.0"
+    "@playwright/test": "1.63.0",
+    "@vercel/routing-utils": "6.6.6"
   }
 }

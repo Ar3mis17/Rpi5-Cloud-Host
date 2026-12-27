@@ -1,107 +1,98 @@
-#!/bin/bash
-# Health Check Script for Ar3mis Cloud
-# Returns 0 if healthy, 1 if unhealthy
+#!/usr/bin/env bash
+# Looks at everything the platform needs and exits with 1 if something is wrong. Run by
+# ar3mis-health.timer every five minutes, or by hand: sudo scripts/health-check.sh
+set -uo pipefail
+. "$(dirname "$0")/common.sh"
 
-set -euo pipefail
-
-API_URL="http://127.0.0.1:8000"
-CADDY_URL="http://localhost"
-TIMEOUT=10
+check_containers() {
+	local name state
+	for name in "$DB_CONTAINER" "$API_CONTAINER"; do
+		state=$(docker inspect --format '{{.State.Status}}, {{.State.Health.Status}}' "$name" 2>/dev/null) ||
+			state="does not exist"
+		if [[ $state == "running, healthy" ]]; then
+			report OK container "$name"
+		else
+			report FAILED container "$name: $state"
+		fi
+	done
+}
 
 check_api() {
-    local response
-    response=$(curl -s -f --max-time ${TIMEOUT} "${API_URL}/health" 2>/dev/null || echo "FAILED")
-    if echo "${response}" | grep -q '"status":"healthy"'; then
-        echo "✓ API: Healthy"
-        return 0
-    else
-        echo "✗ API: Unhealthy (${response})"
-        return 1
-    fi
+	local answer
+	answer=$(health "$API_URL/health")
+	if json_has "$answer" status healthy; then
+		report OK api "$API_URL"
+	elif json_has "$answer" database disconnected; then
+		report FAILED api "cannot reach the database"
+	elif json_has "$answer" storage unavailable; then
+		report FAILED api "cannot use $DATA_DIR/files"
+	else
+		report FAILED api "$answer"
+	fi
 }
 
-check_database() {
-    local response
-    response=$(curl -s -f --max-time ${TIMEOUT} "${API_URL}/health" 2>/dev/null || echo "FAILED")
-    if echo "${response}" | grep -q '"database":"connected"'; then
-        echo "✓ Database: Connected"
-        return 0
-    else
-        echo "✗ Database: Disconnected (${response})"
-        return 1
-    fi
-}
-
+# The way that browsers take, but without leaving this computer.
 check_caddy() {
-    local response
-    response=$(curl -s -f --max-time ${TIMEOUT} "${CADDY_URL}/health" 2>/dev/null || echo "FAILED")
-    if echo "${response}" | grep -q '"status":"healthy"'; then
-        echo "✓ Caddy: Healthy"
-        return 0
-    else
-        echo "✗ Caddy: Unhealthy (${response})"
-        return 1
-    fi
+	local url host port address authority answer options=()
+	url=$(sed -n 's/^AR3MIS_PUBLIC_BASE_URL=//p' "$APP_DIR/backend/.env" 2>/dev/null | tail -n 1)
+	url=${url%/}
+	if [[ ! $url =~ ^(https?)://([^/:]+)(:([0-9]+))?$ ]]; then
+		report FAILED caddy "AR3MIS_PUBLIC_BASE_URL is not set in $APP_DIR/backend/.env"
+		return
+	fi
+	host=${BASH_REMATCH[2]}
+	port=${BASH_REMATCH[4]:-$([[ ${BASH_REMATCH[1]} == https ]] && echo 443 || echo 80)}
+	address=$(setting AR3MIS_CADDY_ADDRESS "127.0.0.1:$port")
+	# The certificate authority of Caddy itself, if it is used.
+	authority=$(setting AR3MIS_CADDY_CA /var/caddy/pki/authorities/local/root.crt)
+	[[ -r $authority ]] && options+=(--cacert "$authority")
+	answer=$(health "${options[@]}" --connect-to "$host:$port:$address" "$url/health")
+	if json_has "$answer" status healthy; then
+		report OK caddy "$url"
+	else
+		report FAILED caddy "$url: $answer"
+	fi
 }
 
-check_disk_space() {
-    local usage
-    usage=$(df /mnt/cloud | awk 'NR==2 {print $5}' | sed 's/%//')
-    if [ "${usage}" -lt 90 ]; then
-        echo "✓ Disk Space: ${usage}% used"
-        return 0
-    else
-        echo "✗ Disk Space: ${usage}% used (CRITICAL)"
-        return 1
-    fi
+check_disk() {
+	local used
+	if ! used=$(df --output=pcent "$DATA_DIR" 2>/dev/null | tail -n 1 | tr -dc 0-9); then
+		report FAILED disk "$DATA_DIR does not exist. Is the disk mounted?"
+	elif ((used < 90)); then
+		report OK disk "$used% used"
+	else
+		report FAILED disk "$used% used"
+	fi
 }
 
 check_memory() {
-    local usage
-    usage=$(free | awk 'NR==2 {printf "%.0f", $3/$2 * 100}')
-    if [ "${usage}" -lt 90 ]; then
-        echo "✓ Memory: ${usage}% used"
-        return 0
-    else
-        echo "✗ Memory: ${usage}% used (WARNING)"
-        return 1
-    fi
+	local used
+	used=$(free | awk '/^Mem:/ { printf "%d", ($2 - $7) / $2 * 100 }')
+	if ((used < 90)); then
+		report OK memory "$used% used"
+	else
+		report FAILED memory "$used% used"
+	fi
 }
 
-check_docker() {
-    local containers
-    containers=$(docker ps --filter "name=ar3mis-cloud" --format "{{.Names}}" | wc -l)
-    if [ "${containers}" -eq 2 ]; then
-        echo "✓ Docker: Both containers running"
-        return 0
-    else
-        echo "✗ Docker: Only ${containers}/2 containers running"
-        return 1
-    fi
+check_backup() {
+	local hours
+	if [[ ! -r $BACKUP_DIR/postgres/latest.sql.gz ]]; then
+		report FAILED backup "there is none in $BACKUP_DIR, or it is only readable with sudo"
+		return
+	fi
+	hours=$((($(date +%s) - $(stat --dereference --format=%Y "$BACKUP_DIR/postgres/latest.sql.gz")) / 3600))
+	if ((hours < 50)); then
+		report OK backup "$hours hours old"
+	else
+		report FAILED backup "$hours hours old"
+	fi
 }
 
-main() {
-    local failed=0
-
-    echo "=== Ar3mis Cloud Health Check ==="
-    echo "Time: $(date)"
-    echo ""
-
-    check_api || failed=1
-    check_database || failed=1
-    check_caddy || failed=1
-    check_disk_space || failed=1
-    check_memory || failed=1
-    check_docker || failed=1
-
-    echo ""
-    if [ ${failed} -eq 0 ]; then
-        echo "=== ALL CHECKS PASSED ==="
-        exit 0
-    else
-        echo "=== SOME CHECKS FAILED ==="
-        exit 1
-    fi
-}
-
-main "$@"
+check_containers
+check_api
+check_caddy
+check_disk
+check_memory
+check_backup
+exit $failed

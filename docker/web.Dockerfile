@@ -25,12 +25,20 @@ COPY backend/Cargo.toml backend/Cargo.toml
 RUN --mount=type=cache,id=ar3mis-web-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=ar3mis-web-target,target=/src/target,sharing=locked \
     find shared frontend -name '*.rs' -exec touch {} + \
-    && trunk build --config frontend/Trunk.toml --release --dist /out
+    && trunk build --config frontend/Trunk.toml --release --dist /out \
+    && rm -f /out/.trunk-lock
+
+
+# Only the finished app, for a web server without Docker. This writes it to a directory:
+#   docker build --file docker/web.Dockerfile --target files --output DIRECTORY .
+FROM scratch AS files
+COPY --from=build /out /
 
 
 FROM caddy:2.11.9-alpine
 COPY docker/web.Caddyfile /etc/caddy/Caddyfile
-COPY --from=build /out /srv
+COPY caddy/config/app.caddy /etc/caddy/app.caddy
+COPY --from=files / /srv
 EXPOSE 8080
 USER 1000:1000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

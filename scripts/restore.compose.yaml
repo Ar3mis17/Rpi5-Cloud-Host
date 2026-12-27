@@ -1,0 +1,10 @@
+# Used by restore.sh: the services of compose.yaml next to the running ones, without their
+# names and ports.
+services:
+  db:
+    container_name: !reset null
+    restart: "no"
+  api:
+    container_name: !reset null
+    restart: "no"
+    ports: !reset []

@@ -1,0 +1,257 @@
+// An installation like the one on the Raspberry Pi: compose.yaml, the scripts and the Caddy
+// configuration as they are, but in a temporary directory, with ports and names of its own.
+// Nothing of a real installation on the same computer is read, used or changed.
+
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { appendFile, chmod, chown, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+const REPOSITORY = path.resolve(import.meta.dirname, '../../..');
+const BUILD = process.env.AR3MIS_E2E_BUILD !== '0';
+/** The version on the Raspberry Pi. */
+const CADDY_IMAGE = process.env.AR3MIS_E2E_CADDY_IMAGE ?? 'caddy:2.8.4-alpine';
+const POSTGRES_IMAGE = 'postgres:17-bookworm';
+const NODE_IMAGE = 'node:24-alpine';
+/** Where the containers expect the modules of the tests. */
+const TESTS = '/tests';
+
+export const HOST = 'cloud.localhost';
+export const HTTPS_PORT = 18443;
+
+// Settings from the shell must not get into the test.
+const environment = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !/^(AR3MIS|COMPOSE|POSTGRES)_/.test(name)),
+);
+
+/** Runs a program and returns what it wrote. Does not fail if the program does. */
+function run(command, args, { cwd, input = '' } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env: environment });
+    const output = [];
+    child.stdout.on('data', (data) => output.push(data));
+    child.stderr.on('data', (data) => output.push(data));
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, output: Buffer.concat(output).toString() }));
+    child.stdin.on('error', () => {}).end(input);
+  });
+}
+
+async function succeed(command, args, options) {
+  const { code, output } = await run(command, args, options);
+  if (code !== 0) throw new Error(`${command} ${args.join(' ')} failed with ${code}:\n${output}`);
+  return output;
+}
+
+export class Installation {
+  constructor(name, root) {
+    this.name = `ar3mis-${name}-test`;
+    this.root = root;
+    this.app = path.join(root, 'opt/ar3mis-cloud');
+    this.data = path.join(root, 'mnt/cloud/ar3mis-cloud');
+    this.backups = path.join(root, 'mnt/cloud/backups');
+    this.caddy = path.join(root, 'caddy');
+  }
+
+  /** What has to be there before anything is started. `settings` replaces backend/.env. */
+  static async prepare(name, { apiPort, settings }) {
+    const root = await mkdtemp(path.join(os.tmpdir(), `ar3mis-${name}-`));
+    await chmod(root, 0o755);
+    const site = new Installation(name, root);
+    await site.removeContainers();
+
+    // Everything that a clone would have, and changes that are not committed yet.
+    const listed = ['ls-files', '-z', '--cached', '--others', '--exclude-standard'];
+    const files = (await succeed('git', listed, { cwd: REPOSITORY })).split('\0');
+    for (const file of files.filter((file) => file && existsSync(path.join(REPOSITORY, file)))) {
+      await mkdir(path.dirname(path.join(site.app, file)), { recursive: true });
+      await copyFile(path.join(REPOSITORY, file), path.join(site.app, file));
+    }
+
+    // Root can give the files to the user that the API normally has, others only to themselves.
+    const [uid, gid] = process.getuid() === 0 ? [1000, 1000] : [process.getuid(), process.getgid()];
+    for (const directory of [`${site.data}/postgres`, `${site.data}/files`, site.backups]) {
+      await mkdir(directory, { recursive: true });
+    }
+    await chown(`${site.data}/files`, uid, gid);
+
+    const template = await readFile(path.join(site.app, 'backend/.env.example'), 'utf8');
+    await writeFile(path.join(site.app, 'backend/.env'), settings ?? fillIn(template), { mode: 0o600 });
+    await writeFile(
+      path.join(site.app, '.env'),
+      `COMPOSE_PROJECT_NAME=${site.name}
+AR3MIS_DB_CONTAINER=${site.name}-db
+AR3MIS_API_CONTAINER=${site.name}-api
+AR3MIS_API_TAG=test
+AR3MIS_API_PORT=${apiPort}
+AR3MIS_UID=${uid}
+AR3MIS_GID=${gid}
+AR3MIS_DATA_DIR=${site.data}
+AR3MIS_BACKUP_DIR=${site.backups}
+AR3MIS_CADDY_ADDRESS=127.0.0.1:${HTTPS_PORT}
+AR3MIS_CADDY_CA=${root}/root.crt
+`,
+    );
+
+    const { services } = JSON.parse(await site.compose('config', '--format', 'json'));
+    for (const { volumes = [] } of Object.values(services)) {
+      for (const { source } of volumes) {
+        if (!source.startsWith(`${root}/`)) throw new Error(`The test would use ${source}`);
+      }
+    }
+    if (BUILD) await site.compose('build', 'api');
+    return site;
+  }
+
+  compose(...args) {
+    return succeed('docker', ['compose', ...args], { cwd: this.app });
+  }
+
+  /** An administration command as in the README. */
+  admin(args, input) {
+    return run('docker', ['compose', 'run', '--rm', '--no-TTY', 'api', ...args], {
+      cwd: this.app,
+      input,
+    });
+  }
+
+  script(name, ...args) {
+    return run(path.join(this.app, 'scripts', name), args, { cwd: this.app });
+  }
+
+  psql(input) {
+    const command = 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -qAt -v ON_ERROR_STOP=1';
+    return succeed('docker', ['exec', '-i', `${this.name}-db`, 'sh', '-c', command], { input });
+  }
+
+  /** The app as `docker build --target files` writes it. */
+  async buildApp() {
+    const target = path.join(this.root, 'app');
+    if (BUILD) {
+      const build = ['build', '--file', 'docker/web.Dockerfile', '--target', 'files', '--output', target, '.'];
+      await succeed('docker', build, { cwd: this.app });
+    } else {
+      const container = (await succeed('docker', ['create', 'ar3mis-e2e-web'])).trim();
+      await succeed('docker', ['cp', `${container}:/srv`, target]);
+      await succeed('docker', ['rm', container]);
+    }
+    return target;
+  }
+
+  /** Caddy with the configuration for the Raspberry Pi, and the stand-in for Vercel. */
+  async startCaddy(app, settings = {}) {
+    await succeed('docker', ['rm', '--force', `${this.name}-vercel`, `${this.name}-caddy`]);
+    const values = {
+      AR3MIS_SITE_ADDRESS: `https://${HOST}`,
+      AR3MIS_TLS: 'internal',
+      AR3MIS_VERCEL_URL: 'http://localhost:3000',
+      AR3MIS_API_UPSTREAM: `${this.name}-api:8000`,
+      ...settings,
+    };
+    const file = path.join(this.root, 'ar3mis.env');
+    await writeFile(file, Object.entries(values).map((pair) => `${pair.join('=')}\n`).join(''));
+    await succeed('docker', [
+      ...['run', '--detach', '--name', `${this.name}-caddy`, '--env-file', file],
+      ...['--network', `${this.name}_ar3mis-cloud-internal`],
+      ...['--publish', `127.0.0.1:${HTTPS_PORT}:443`, '--publish', '127.0.0.1:18480:80'],
+      ...['--volume', `${this.app}/caddy/config:/etc/caddy:ro`],
+      ...['--volume', `${app}:/var/www/ar3mis-cloud:ro`],
+      ...['--tmpfs', '/var/caddy', '--tmpfs', '/var/log/caddy'],
+      CADDY_IMAGE,
+    ]);
+    await succeed('docker', [
+      ...['run', '--detach', '--name', `${this.name}-vercel`],
+      ...['--network', `container:${this.name}-caddy`],
+      ...['--volume', `${REPOSITORY}/tests/e2e:${TESTS}:ro`, '--volume', `${app}:/app:ro`],
+      ...['--volume', `${this.app}/frontend/vercel.json:/vercel.json:ro`],
+      ...[NODE_IMAGE, 'node', `${TESTS}/production/vercel.js`, '/vercel.json', '/app', '3000'],
+    ]);
+    const isReady = async () => {
+      const authority = '/var/caddy/pki/authorities/local/root.crt';
+      const { code, output } = await run('docker', ['exec', `${this.name}-caddy`, 'cat', authority]);
+      if (code !== 0) return false;
+      await writeFile(`${this.root}/root.crt`, output);
+      return (await this.get('/')).status === 200;
+    };
+    const deadline = Date.now() + 20_000;
+    while (!(await isReady())) {
+      if (Date.now() > deadline) {
+        throw new Error((await this.logs('caddy')) + (await this.logs('vercel')));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+
+  async logs(part) {
+    return (await run('docker', ['logs', `${this.name}-${part}`])).output;
+  }
+
+  accessLog() {
+    return succeed('docker', ['exec', `${this.name}-caddy`, 'cat', '/var/log/caddy/access.log']);
+  }
+
+  /** A request through Caddy, with a certificate that has to be valid. */
+  async get(address, { scheme = 'https', method = 'GET', headers = {} } = {}) {
+    const port = scheme === 'https' ? HTTPS_PORT : 18480;
+    const { output } = await run('curl', [
+      ...['--silent', '--show-error', '--include', '--max-time', '15', '--http1.1'],
+      ...['--noproxy', '*'],
+      ...(method === 'HEAD' ? ['--head'] : ['--request', method]),
+      ...['--cacert', `${this.root}/root.crt`, '--connect-to', `::127.0.0.1:${port}`],
+      ...Object.entries(headers).flatMap((header) => ['--header', header.join(': ')]),
+      `${scheme}://${HOST}${address}`,
+    ]);
+    const [head, ...body] = output.split('\r\n\r\n');
+    const [status, ...lines] = head.split('\r\n');
+    return {
+      status: Number(status.split(' ')[1]),
+      headers: Object.fromEntries(
+        lines.map((line) => [
+          line.slice(0, line.indexOf(':')).toLowerCase(),
+          line.slice(line.indexOf(':') + 1).trim(),
+        ]),
+      ),
+      body: body.join('\r\n\r\n'),
+    };
+  }
+
+  async set(name, value) {
+    await appendFile(path.join(this.app, '.env'), `${name}=${value}\n`);
+  }
+
+  async removeContainers() {
+    const names = ['vercel', 'caddy', 'api', 'db'].map((part) => `${this.name}-${part}`);
+    await succeed('docker', ['rm', '--force', '--volumes', ...names]);
+    await run('docker', ['network', 'rm', `${this.name}_ar3mis-cloud-internal`]);
+  }
+
+  async remove() {
+    if (process.env.AR3MIS_E2E_KEEP === '1') {
+      console.log(`${this.name} is still running. Its files are in ${this.root}`);
+      return;
+    }
+    await this.removeContainers();
+    // The database belongs to a user that only exists in its container.
+    const remove = ['run', '--rm', '--volume', `${this.root}:/root-of-test`, POSTGRES_IMAGE];
+    await succeed('docker', [...remove, 'rm', '-rf', '/root-of-test/mnt']);
+    await rm(this.root, { recursive: true });
+  }
+}
+
+/** The settings as the README says, with what only the owner of the server can know. */
+function fillIn(template) {
+  const values = {
+    POSTGRES_PASSWORD: randomBytes(32).toString('hex'),
+    AR3MIS_JWT_SECRET: randomBytes(32).toString('hex'),
+    AR3MIS_PUBLIC_BASE_URL: `https://${HOST}`,
+  };
+  for (const [name, value] of Object.entries(values)) {
+    const line = new RegExp(`^${name}=.*$`, 'm');
+    if (!line.test(template)) throw new Error(`${name} is missing in backend/.env.example`);
+    template = template.replace(line, `${name}=${value}`);
+  }
+  // Small, so that a small file has several chunks.
+  return `${template}\nAR3MIS_UPLOAD_CHUNK_SIZE_MB=1\n`;
+}

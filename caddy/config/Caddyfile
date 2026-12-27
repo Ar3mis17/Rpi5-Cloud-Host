@@ -1,66 +1,66 @@
-# Ar3mis Cloud - Caddy Reverse Proxy Configuration
+# Ar3mis Cloud on the Raspberry Pi: HTTPS for everything, the API under /api and the app
+# everywhere else.
 #
-# This configuration proxies:
-# - /api/* → Ar3mis Cloud Backend API (port 8000)
-# - /health → Backend health check
-# - /* → Vercel Frontend (configured via rewrites)
-#
-# Pi-hole runs DNS-only on port 53 (no web interface)
-#
-# For production with real domain:
-# 1. Replace :80 with your domain (e.g., cloud.ar3mis.com)
-# 2. Configure DNS A/AAAA records for the domain
-# 3. Remove 'auto_https off' to enable automatic TLS
-
+# install-system.sh checks this file and copies it to /etc/caddy. What differs between
+# installations is not in here but in /etc/caddy/ar3mis.env, see ar3mis.env.example.
+# Pi-hole only answers DNS requests on port 53 and has nothing to do with any of this.
 {
-    auto_https off
+	# The service can only write to a few directories.
+	storage file_system /var/caddy
+	persist_config off
 }
 
-:80 {
-    @api path /api*
-    @health path /health
-    @vercel path /static/* /_next/* /favicon.ico /robots.txt /sitemap.xml
+import app.caddy
 
-    handle @api {
-        reverse_proxy http://127.0.0.1:8000 {
-            transport http
-            header_up X-Real-IP {remote_host}
-        }
-    }
+# The app as it was published by Vercel.
+(frontend-vercel) {
+	reverse_proxy {$AR3MIS_VERCEL_URL:https://not-configured.invalid} {
+		# Vercel finds the project by this name.
+		header_up Host {http.reverse_proxy.upstream.host}
+		# Nobody but the API needs to see these.
+		header_up -Cookie
+		header_up -Authorization
+	}
+}
 
-    handle @health {
-        reverse_proxy http://127.0.0.1:8000 {
-            transport http
-        }
-    }
+# The app as it was built on this computer.
+(frontend-local) {
+	root * {$AR3MIS_APP_DIR:/var/www/ar3mis-cloud}
+	import app
+}
 
-    # Frontend static assets - proxy to Vercel
-    handle @vercel {
-        reverse_proxy https://ar3mis-cloud.vercel.app {
-            transport http
-            header_up Host {host}
-            header_up X-Forwarded-For {remote_host}
-            header_up X-Forwarded-Proto {scheme}
-        }
-    }
+{$AR3MIS_SITE_ADDRESS} {
+	tls {$AR3MIS_TLS}
 
-    # Default: serve frontend index.html for SPA routing
-    handle {
-        reverse_proxy https://ar3mis-cloud.vercel.app {
-            transport http
-            header_up Host {host}
-            header_up X-Forwarded-For {remote_host}
-            header_up X-Forwarded-Proto {scheme}
-        }
-    }
+	header {
+		Strict-Transport-Security max-age=31536000
+		-Server
+	}
 
-    # Logging
-    log {
-        output file /var/log/caddy/access.log {
-            roll_size 100mb
-            roll_keep 7
-            roll_local_time
-        }
-        format json
-    }
+	# Everything the API is responsible for. Its answers, errors included, are passed on
+	# as they are and never replaced by a page of the app.
+	@api path /api /api/* /health
+	handle @api {
+		reverse_proxy {$AR3MIS_API_UPSTREAM:127.0.0.1:8000}
+	}
+
+	handle {
+		import frontend-{$AR3MIS_FRONTEND:vercel}
+	}
+
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 20MiB
+			roll_keep 5
+			roll_keep_for 720h
+		}
+		# Caddy leaves out cookies by itself. The address of a share is as good as a
+		# password, so it does not belong in here either.
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp /shares/access/[^/?]+ /shares/access/REDACTED
+			}
+		}
+	}
 }

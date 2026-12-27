@@ -1,19 +1,14 @@
 [Unit]
-Description=Ar3mis Cloud Metrics Collection
+Description=Ar3mis Cloud metrics
 Documentation=https://github.com/Ar3mis17/Rpi5-Cloud-Host
-After=network-online.target
-Wants=network-online.target
+After=docker.service
 
 [Service]
 Type=oneshot
-User=root
 ExecStart=/opt/ar3mis-cloud/scripts/collect-metrics.sh
-WorkingDirectory=/opt/ar3mis-cloud
-StandardOutput=journal
-StandardError=journal
 
-# Security
 NoNewPrivileges=true
 PrivateTmp=true
+ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=/var/lib/prometheus
+ReadWritePaths=/var/lib/node_exporter

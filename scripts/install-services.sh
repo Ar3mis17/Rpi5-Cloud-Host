@@ -1,63 +1,49 @@
-#!/bin/bash
-# Install All Systemd Services and Timers for Ar3mis Cloud
-
+#!/usr/bin/env bash
+# Installs or updates the timers for the nightly backup and the health check:
+#   sudo scripts/install-services.sh
 set -euo pipefail
+. "$(dirname "$0")/common.sh"
 
-echo "Installing Ar3mis Cloud systemd services..."
+((EUID == 0)) || die "run this script with sudo"
+require_backup_dir
+command -v rsync >/dev/null || die "rsync is missing. Install it with: sudo apt install rsync"
 
-# Make all scripts executable
-chmod +x /opt/ar3mis-cloud/scripts/*.sh
+# install_units NAME...: with the directories that are used here
+install_units() {
+	local unit
+	for unit in "$@"; do
+		sed -e "s|/opt/ar3mis-cloud|$APP_DIR|g" \
+			-e "s|^RequiresMountsFor=.*|RequiresMountsFor=$DATA_DIR $BACKUP_DIR|" \
+			-e "s|^ReadWritePaths=/mnt/cloud/backups|ReadWritePaths=$BACKUP_DIR|" \
+			"$APP_DIR/scripts/$unit" >"/etc/systemd/system/$unit"
+		chmod 644 "/etc/systemd/system/$unit"
+	done
+}
 
-# Copy service files to systemd
-SERVICES=(
-    "ar3mis-backup.service"
-    "ar3mis-backup.timer"
-    "ar3mis-health.service"
-    "ar3mis-health.timer"
-    "ar3mis-metrics.service"
-    "ar3mis-metrics.timer"
-    "ar3mis-harden.service"
-)
+install_units ar3mis-backup.{service,timer} ar3mis-health.{service,timer}
+timers=(ar3mis-backup.timer ar3mis-health.timer)
+# Only makes sense together with setup-monitoring.sh, which creates this directory.
+if [[ -d /var/lib/node_exporter ]]; then
+	install_units ar3mis-metrics.{service,timer}
+	timers+=(ar3mis-metrics.timer)
+elif systemctl is-enabled --quiet ar3mis-metrics.timer 2>/dev/null; then
+	systemctl disable --now --quiet ar3mis-metrics.timer
+	echo "Disabled ar3mis-metrics.timer, because nothing reads the metrics. See scripts/setup-monitoring.sh."
+fi
 
-for service in "${SERVICES[@]}"; do
-    if [ -f "/opt/ar3mis-cloud/scripts/${service}" ]; then
-        sudo cp "/opt/ar3mis-cloud/scripts/${service}" "/etc/systemd/system/${service}"
-        echo "  Installed ${service}"
-    fi
-done
+systemctl daemon-reload
+systemctl enable --now --quiet "${timers[@]}"
+systemctl list-timers --no-pager "${timers[@]}"
 
-# Reload systemd
-sudo systemctl daemon-reload
+if systemctl is-enabled --quiet ar3mis-harden.service 2>/dev/null; then
+	cat <<-'END'
 
-# Enable and start timers
-echo ""
-echo "Enabling timers..."
-
-TIMERS=(
-    "ar3mis-backup.timer"
-    "ar3mis-health.timer"
-    "ar3mis-metrics.timer"
-)
-
-for timer in "${TIMERS[@]}"; do
-    sudo systemctl enable "${timer}"
-    sudo systemctl start "${timer}"
-    echo "  Enabled ${timer}"
-done
-
-# Enable hardening service (runs once)
-sudo systemctl enable ar3mis-harden.service
-echo "  Enabled ar3mis-harden.service"
-
-echo ""
-echo "========================================"
-echo "Systemd Services Installed"
-echo "========================================"
-echo ""
-echo "Active timers:"
-systemctl list-timers --all | grep ar3mis
-
-echo ""
-echo "To run hardening now: sudo systemctl start ar3mis-harden.service"
-echo "To run backup now: sudo systemctl start ar3mis-backup.service"
-echo "To check health: sudo systemctl start ar3mis-health.service"
+		Warning: ar3mis-harden.service of an earlier version still runs whenever the computer
+		starts. It blocks Pi-hole's DNS in the firewall and turns off the IP forwarding that Docker
+		needs, see legacy/README.md. To stop that:
+		  sudo systemctl disable ar3mis-harden.service
+	END
+fi
+echo
+echo "To run them now: sudo systemctl start ar3mis-backup.service ar3mis-health.service"
+echo "What they said:  journalctl -u ar3mis-backup.service -u ar3mis-health.service --since today"

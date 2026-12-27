@@ -1,18 +1,13 @@
 [Unit]
-Description=Ar3mis Cloud Health Check
+Description=Ar3mis Cloud health check
 Documentation=https://github.com/Ar3mis17/Rpi5-Cloud-Host
-After=network-online.target
-Wants=network-online.target
+After=docker.service
 
 [Service]
 Type=oneshot
-User=root
 ExecStart=/opt/ar3mis-cloud/scripts/health-check.sh
-WorkingDirectory=/opt/ar3mis-cloud
-StandardOutput=journal
-StandardError=journal
 
-# Security
 NoNewPrivileges=true
 PrivateTmp=true
+ProtectHome=true
 ProtectSystem=strict

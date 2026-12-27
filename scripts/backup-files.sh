@@ -1,57 +1,51 @@
-#!/bin/bash
-# File Storage Backup Script for Ar3mis Cloud
-# Backs up user files to compressed archive
-
+#!/usr/bin/env bash
+# Copies the stored files to a new directory in files/ in the backup directory. What is
+# already in the copy before that one is not copied again but shared with it, so every
+# directory is complete, but only new files take space. They are kept for
+# AR3MIS_BACKUP_FILES_DAYS days, 14 unless set.
 set -euo pipefail
+. "$(dirname "$0")/common.sh"
 
-# Configuration
-BACKUP_DIR="/mnt/cloud/backups/files"
-FILES_ROOT="/mnt/cloud/ar3mis-cloud/files"
-RETENTION_DAYS=14
-TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-BACKUP_FILE="${BACKUP_DIR}/files_${TIMESTAMP}.tar.gz"
-LATEST_LINK="${BACKUP_DIR}/latest.tar.gz"
+# Free space that has to remain, because the database may be on the same disk.
+readonly RESERVE_MB=2048
 
-# Create backup directory
-mkdir -p "${BACKUP_DIR}"
+command -v rsync >/dev/null || die "rsync is missing. Install it with: sudo apt install rsync"
+source=$DATA_DIR/files
+[[ -d $source ]] || die "$source does not exist. Is the disk mounted?"
+require_backup_dir
+umask 077
+directory=$BACKUP_DIR/files
+copy=$directory/$(date +%Y%m%d_%H%M%S)
+mkdir -p "$directory"
+trap 'rm -rf "$copy.partial"' EXIT
 
-echo "Starting file storage backup at $(date)"
-
-# Check if files directory exists
-if [ ! -d "${FILES_ROOT}" ]; then
-    echo "Files directory not found: ${FILES_ROOT}"
-    exit 1
+# Unfinished uploads are not worth a backup. After a restore they start again.
+options=(--archive --exclude=/.uploads/)
+if [[ -d $directory/latest ]]; then
+	options+=(--link-dest="$(readlink --canonicalize "$directory/latest")")
 fi
 
-# Create tar.gz backup
-tar -czf "${BACKUP_FILE}" -C "${FILES_ROOT}" .
-
-if [ $? -eq 0 ]; then
-    echo "Backup completed: ${BACKUP_FILE}"
-
-    # Update latest symlink
-    ln -sf "${BACKUP_FILE}" "${LATEST_LINK}"
-
-    # Verify backup
-    if tar -tzf "${BACKUP_FILE}" >/dev/null 2>&1; then
-        echo "Backup verification: PASSED"
-    else
-        echo "Backup verification: FAILED"
-        exit 1
-    fi
-
-    # Cleanup old backups
-    find "${BACKUP_DIR}" -name "files_*.tar.gz" -mtime +${RETENTION_DAYS} -delete
-    echo "Cleaned up backups older than ${RETENTION_DAYS} days"
-
-    # Log backup size
-    BACKUP_SIZE=$(du -h "${BACKUP_FILE}" | cut -f1)
-    echo "Backup size: ${BACKUP_SIZE}"
-
-else
-    echo "Backup FAILED"
-    rm -f "${BACKUP_FILE}"
-    exit 1
+new_bytes=$(rsync "${options[@]}" --dry-run --stats --no-human-readable "$source/" "$copy.partial/" |
+	sed -n 's/^Total transferred file size: \([0-9]*\).*/\1/p')
+free_mb=$(df --output=avail --block-size=1M "$directory" | tail -n 1)
+if ((new_bytes / 1048576 + RESERVE_MB > free_mb)); then
+	die "$((new_bytes / 1048576)) MB of new files do not fit: only $((free_mb)) MB are free in $directory"
 fi
 
-echo "File backup finished at $(date)"
+rsync "${options[@]}" "$source/" "$copy.partial/"
+sync --file-system "$directory"
+mv "$copy.partial" "$copy"
+ln -sfn "$(basename "$copy")" "$directory/latest"
+echo "Files: $copy ($((new_bytes / 1048576)) MB new)"
+if [[ $(stat --format=%d "$source") == "$(stat --format=%d "$directory")" ]]; then
+	echo "Note: this copy is on the same disk as the files, so it is lost together with them." \
+		"Set AR3MIS_BACKUP_DIR to a directory on another disk."
+fi
+
+oldest=$(date --date="-$(setting AR3MIS_BACKUP_FILES_DAYS 14) days" +%Y%m%d_%H%M%S)
+for old in "$directory"/*; do
+	name=$(basename "$old")
+	if [[ $name =~ ^[0-9]{8}_[0-9]{6}$ && $name < $oldest && $old != "$copy" ]]; then
+		rm -rf "$old"
+	fi
+done

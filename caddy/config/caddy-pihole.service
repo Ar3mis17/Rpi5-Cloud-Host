@@ -1,23 +1,29 @@
 [Unit]
-Description=Caddy with Pi-hole Integration
+Description=Caddy web server for Ar3mis Cloud
 Documentation=https://caddyserver.com/docs/
-After=network-online.target
-Requires=pihole-FTL.service
+# Pi-hole may be used to look up names, but Caddy also works while it is stopped. With
+# Requires=, as it was before, stopping Pi-hole took the website down as well.
+After=network-online.target pihole-FTL.service
+Wants=network-online.target
 
 [Service]
 Type=notify
 User=root
 Group=www-data
+EnvironmentFile=/etc/caddy/ar3mis.env
 ExecStart=/usr/bin/caddy run --config /etc/caddy/Caddyfile
 ExecReload=/usr/bin/caddy reload --config /etc/caddy/Caddyfile
 Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
 LimitNOFILE=1048576
 
 # Security hardening
 NoNewPrivileges=true
 PrivateTmp=true
+ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=/etc/caddy /var/caddy /var/log/caddy /var/www/html
+ReadWritePaths=/var/caddy /var/log/caddy
 
 [Install]
 WantedBy=multi-user.target

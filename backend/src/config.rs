@@ -197,51 +197,49 @@ impl Config {
     }
 }
 
+const KNOWN_VARIABLES: &[&str] = &[
+    "AR3MIS_ACCESS_TOKEN_EXPIRE_MINUTES",
+    "AR3MIS_AUTH_RATE_LIMIT_ATTEMPTS",
+    "AR3MIS_AUTH_RATE_LIMIT_WINDOW_SECONDS",
+    "AR3MIS_CORS_ALLOW_ORIGINS",
+    "AR3MIS_DATABASE_HOST",
+    "AR3MIS_DATABASE_MAX_CONNECTIONS",
+    "AR3MIS_DATABASE_PORT",
+    "AR3MIS_DATABASE_URL",
+    "AR3MIS_DEFAULT_DISK_QUOTA_GB",
+    "AR3MIS_HOST",
+    "AR3MIS_JWT_SECRET",
+    "AR3MIS_LOG_FORMAT",
+    "AR3MIS_LOG_LEVEL",
+    "AR3MIS_MAX_CONCURRENT_UPLOADS",
+    "AR3MIS_MAX_PENDING_UPLOADS_PER_USER",
+    "AR3MIS_PORT",
+    "AR3MIS_PUBLIC_BASE_URL",
+    "AR3MIS_REFRESH_TOKEN_EXPIRE_MINUTES",
+    "AR3MIS_REGISTRATION_ENABLED",
+    "AR3MIS_REMEMBER_ME_EXPIRE_MINUTES",
+    "AR3MIS_SESSION_COOKIE_SAMESITE",
+    "AR3MIS_SESSION_COOKIE_SECURE",
+    "AR3MIS_SMTP_FROM",
+    "AR3MIS_SMTP_HOST",
+    "AR3MIS_SMTP_PASSWORD",
+    "AR3MIS_SMTP_PORT",
+    "AR3MIS_SMTP_TLS",
+    "AR3MIS_SMTP_USERNAME",
+    "AR3MIS_STORAGE_MIN_FREE_MB",
+    "AR3MIS_STORAGE_ROOT",
+    "AR3MIS_TRASH_RETENTION_DAYS",
+    "AR3MIS_TRUST_PROXY_HEADERS",
+    "AR3MIS_UPLOAD_CHUNK_SIZE_MB",
+    "AR3MIS_UPLOAD_EXPIRE_HOURS",
+    "AR3MIS_UPLOAD_MAX_SIZE_MB",
+];
+
 /// `AR3MIS_` variables that nothing reads: typing errors and settings of earlier
 /// versions, which would otherwise be ignored without a word.
 pub fn unknown_variables(names: impl Iterator<Item = String>) -> Vec<String> {
-    const KNOWN: &[&str] = &[
-        "AR3MIS_ACCESS_TOKEN_EXPIRE_MINUTES",
-        "AR3MIS_AUTH_RATE_LIMIT_ATTEMPTS",
-        "AR3MIS_AUTH_RATE_LIMIT_WINDOW_SECONDS",
-        "AR3MIS_CORS_ALLOW_ORIGINS",
-        "AR3MIS_DATABASE_HOST",
-        "AR3MIS_DATABASE_MAX_CONNECTIONS",
-        "AR3MIS_DATABASE_PORT",
-        "AR3MIS_DATABASE_URL",
-        "AR3MIS_DEFAULT_DISK_QUOTA_GB",
-        "AR3MIS_HOST",
-        "AR3MIS_JWT_SECRET",
-        "AR3MIS_LOG_FORMAT",
-        "AR3MIS_LOG_LEVEL",
-        "AR3MIS_MAX_CONCURRENT_UPLOADS",
-        "AR3MIS_MAX_PENDING_UPLOADS_PER_USER",
-        "AR3MIS_PORT",
-        "AR3MIS_PUBLIC_BASE_URL",
-        "AR3MIS_REFRESH_TOKEN_EXPIRE_MINUTES",
-        "AR3MIS_REGISTRATION_ENABLED",
-        "AR3MIS_REMEMBER_ME_EXPIRE_MINUTES",
-        "AR3MIS_SESSION_COOKIE_SAMESITE",
-        "AR3MIS_SESSION_COOKIE_SECURE",
-        "AR3MIS_SMTP_FROM",
-        "AR3MIS_SMTP_HOST",
-        "AR3MIS_SMTP_PASSWORD",
-        "AR3MIS_SMTP_PORT",
-        "AR3MIS_SMTP_TLS",
-        "AR3MIS_SMTP_USERNAME",
-        "AR3MIS_STORAGE_MIN_FREE_MB",
-        "AR3MIS_STORAGE_ROOT",
-        "AR3MIS_TRASH_RETENTION_DAYS",
-        "AR3MIS_TRUST_PROXY_HEADERS",
-        "AR3MIS_UPLOAD_CHUNK_SIZE_MB",
-        "AR3MIS_UPLOAD_EXPIRE_HOURS",
-        "AR3MIS_UPLOAD_MAX_SIZE_MB",
-        // Read by compose.yaml and the scripts, but visible here when they share a file.
-        "AR3MIS_GID",
-        "AR3MIS_UID",
-    ];
     let mut unknown: Vec<String> = names
-        .filter(|name| name.starts_with("AR3MIS_") && !KNOWN.contains(&name.as_str()))
+        .filter(|name| name.starts_with("AR3MIS_") && !KNOWN_VARIABLES.contains(&name.as_str()))
         .collect();
     unknown.sort();
     unknown
@@ -649,5 +647,59 @@ mod tests {
             unknown_variables(names.iter().map(|n| n.to_string())),
             ["AR3MIS_JWT_ALGORITHM", "AR3MIS_PROT"]
         );
+    }
+
+    #[test]
+    fn the_template_has_every_setting_with_its_real_default() {
+        let template = include_str!("../.env.example");
+        let settings: Vec<(&str, &str)> = template
+            .lines()
+            .filter_map(|line| line.trim_start_matches("# ").split_once('='))
+            .filter(|(name, _)| name.starts_with("AR3MIS_") && !name.contains(' '))
+            .collect();
+        let mut names: Vec<_> = settings.iter().map(|(name, _)| *name).collect();
+        names.sort();
+        assert_eq!(names, KNOWN_VARIABLES);
+
+        let without = [
+            "AR3MIS_PUBLIC_BASE_URL",
+            "AR3MIS_DATABASE_URL",
+            "AR3MIS_STORAGE_ROOT",
+        ];
+        let shown: Vec<_> = settings
+            .into_iter()
+            .filter(|(name, value)| !value.is_empty() && !without.contains(name))
+            .collect();
+        let (real, shown) = (read(&[]).unwrap(), read(&shown).unwrap());
+        macro_rules! same {
+            ($($field:ident),+ $(,)?) => {
+                $(assert_eq!(real.$field, shown.$field, stringify!($field));)+
+            };
+        }
+        same!(
+            listen,
+            log_filter,
+            log_json,
+            database_max_connections,
+            storage_min_free_bytes,
+            default_quota_bytes,
+            upload_max_size_bytes,
+            upload_chunk_size_bytes,
+            max_concurrent_uploads,
+            max_pending_uploads_per_user,
+            upload_lifetime,
+            trash_retention_days,
+            access_token_lifetime,
+            session_lifetime,
+            remembered_session_lifetime,
+            cookie_secure,
+            cookie_same_site,
+            registration_enabled,
+            auth_rate_limit_attempts,
+            auth_rate_limit_window,
+            trust_proxy_headers,
+            allowed_origins,
+        );
+        assert!(shown.smtp.is_none());
     }
 }

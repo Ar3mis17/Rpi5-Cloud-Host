@@ -1,23 +1,20 @@
 [Unit]
-Description=Ar3mis Cloud Full Backup
+Description=Ar3mis Cloud backup
 Documentation=https://github.com/Ar3mis17/Rpi5-Cloud-Host
-After=network-online.target
-Wants=network-online.target
+After=docker.service
+RequiresMountsFor=/mnt/cloud
 
 [Service]
 Type=oneshot
-User=root
 ExecStart=/opt/ar3mis-cloud/scripts/backup-all.sh
-WorkingDirectory=/opt/ar3mis-cloud
-StandardOutput=journal
-StandardError=journal
-
-# Resource limits
+# Other services come first.
+Nice=10
+IOSchedulingClass=idle
 MemoryMax=512M
-CPUQuota=50%
 
-# Security
 NoNewPrivileges=true
 PrivateTmp=true
+ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=/mnt/cloud/backups /opt/ar3mis-cloud/backend/.env
+# If AR3MIS_BACKUP_DIR is another directory, it has to be added here.
+ReadWritePaths=/mnt/cloud/backups
