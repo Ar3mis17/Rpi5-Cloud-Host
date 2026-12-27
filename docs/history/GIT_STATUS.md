@@ -1,3 +1,6 @@
+> **Historical.** The state of the repository in November 2026, when it contained the FastAPI version.
+> See the [README](../../README.md) for what is there now.
+
 Ar3mis Cloud - Git Status Summary
 ==================================
 

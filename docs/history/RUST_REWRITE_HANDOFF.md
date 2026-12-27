@@ -1,3 +1,8 @@
+> **Historical.** The plan for the rewrite in Rust, from when it had been started. The rewrite is
+> finished, and several things were solved in another way than described here. See the
+> [README](../../README.md) for how to use it, and [repair-2026-12.md](repair-2026-12.md) for what was
+> changed and why.
+
 # Ar3mis Cloud - Rust Rewrite Handoff Document
 
 ## Executive Summary

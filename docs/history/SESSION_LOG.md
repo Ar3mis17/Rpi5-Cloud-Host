@@ -1,3 +1,8 @@
+> **Historical.** Notes from November 2026 about the FastAPI and Next.js version, which is no longer
+> in use. Its paths, commands and status reports do not apply any more. In particular, do not run the
+> hardening script it recommends, see [legacy/README.md](../../legacy/README.md). For everything else,
+> see the [README](../../README.md).
+
 # Ar3mis Cloud - Complete Session Work Log
 ======================================================
 
