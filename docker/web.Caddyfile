@@ -1,0 +1,53 @@
+# Web server of the local stack in compose.local.yaml: the app and the API under one
+# address, without HTTPS. The Raspberry Pi uses caddy/config/Caddyfile instead.
+
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+{$AR3MIS_WEB_ADDRESS::8080} {
+	# Everything the API is responsible for. Its answers, errors included, are passed on
+	# as they are and never replaced by a page of the app.
+	@api path /api /api/* /health
+	handle @api {
+		reverse_proxy {$AR3MIS_API_UPSTREAM:api:8000}
+	}
+
+	handle {
+		root * {$AR3MIS_WEB_ROOT:/srv}
+		encode zstd gzip
+
+		header {
+			# The same headers are in frontend/vercel.json.
+			Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+			Cross-Origin-Opener-Policy same-origin
+			Referrer-Policy same-origin
+			X-Content-Type-Options nosniff
+			-Server
+		}
+
+		# The names of these files change with their content.
+		@versioned {
+			file
+			path_regexp -[0-9a-f]{16}(_bg)?\.(css|js|svg|wasm)$
+		}
+		handle @versioned {
+			header Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+
+		# Addresses inside the app have no file extension. A missing file stays an error,
+		# so that an outdated page does not get HTML instead of a script.
+		@page not path_regexp \.[^/]+$
+		handle @page {
+			header Cache-Control no-cache
+			try_files {path} /index.html
+			file_server
+		}
+		handle {
+			file_server
+		}
+	}
+}

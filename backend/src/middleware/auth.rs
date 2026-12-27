@@ -32,14 +32,16 @@ impl CurrentUser {
 }
 
 /// Lets a request through only with a valid access token of a live session, and state
-/// changes only with the CSRF token of that session.
+/// changes only with the CSRF token of that session. If other requests have such a token,
+/// it has to fit as well: the cookies are shared by all tabs of a browser, and a tab that
+/// still shows one user must not get the files of another one who has signed in since.
 pub async fn require_session(
     State(state): State<AppState>,
     mut request: Request,
     next: Next,
 ) -> AppResult<Response> {
     let current = authenticate(&state, request.headers()).await?;
-    if !request.method().is_safe() {
+    if !request.method().is_safe() || request.headers().contains_key(CSRF_HEADER) {
         verify_csrf(&state, current.session_id, request.headers())?;
     }
     request.extensions_mut().insert(current);

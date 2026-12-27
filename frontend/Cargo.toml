@@ -15,12 +15,14 @@ path = "src/main.rs"
 shared = { workspace = true }
 chrono = { workspace = true }
 console_error_panic_hook = { workspace = true }
+futures-util = { workspace = true }
 gloo-net = { workspace = true }
 gloo-timers = { workspace = true }
 js-sys = { workspace = true }
 leptos = { workspace = true }
 leptos_meta = { workspace = true }
 leptos_router = { workspace = true }
+send_wrapper = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }
@@ -30,23 +32,30 @@ wasm-bindgen-futures = { workspace = true }
 [dependencies.web-sys]
 workspace = true
 features = [
+    "AbortController",
+    "AbortSignal",
+    "BeforeUnloadEvent",
     "Blob",
     "Clipboard",
-    "console",
     "Crypto",
     "DataTransfer",
+    "DataTransferItem",
+    "DataTransferItemList",
     "Document",
     "DragEvent",
     "Element",
+    "Event",
     "File",
     "FileList",
+    "FileSystemEntry",
     "HtmlAnchorElement",
     "HtmlDialogElement",
     "HtmlElement",
     "HtmlInputElement",
-    "KeyboardEvent",
     "Location",
     "Navigator",
+    "RequestCache",
+    "RequestCredentials",
     "Storage",
     "StorageEvent",
     "SubtleCrypto",

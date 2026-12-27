@@ -1,0 +1,26 @@
+# Trunk compiles the app to WebAssembly and writes a static site to dist/.
+# See https://trunk-rs.github.io/trunk/ and the README for commands.
+trunk-version = "0.22"
+
+[build]
+target = "index.html"
+dist = "dist"
+locked = true
+# Leaves out the inline script that would normally start the app. boot.js does that.
+pattern_script = ""
+# Used with --release. Defined in the Cargo.toml of the workspace.
+cargo_profile = "wasm-release"
+
+[tools]
+# Has to be the version of the wasm-bindgen crate in Cargo.lock. Trunk reports a mismatch.
+wasm_bindgen = "0.2.130"
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 8080
+
+# With `trunk serve`, the API is reached under the same address as the app, as it is in
+# production. Start the server from the README first.
+[[proxy]]
+backend = "http://127.0.0.1:8000/api/v1"
+no_system_proxy = true

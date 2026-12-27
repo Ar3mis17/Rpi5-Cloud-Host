@@ -1,0 +1,105 @@
+//! What the app asks of the browser besides showing a page.
+
+use js_sys::{Reflect, Uint8Array};
+use leptos::prelude::{document, window};
+use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::JsFuture;
+use web_sys::{Blob, HtmlAnchorElement, HtmlElement};
+
+pub fn remove_boot_message() {
+    if let Some(element) = document().get_element_by_id("boot") {
+        element.remove();
+    }
+}
+
+pub fn show_crash_message() {
+    if let Some(element) = document().get_element_by_id("crash") {
+        let _ = element.remove_attribute("hidden");
+    }
+}
+
+pub fn reload() {
+    let _ = window().location().reload();
+}
+
+/// The address of a page of this app, for links that are used elsewhere.
+pub fn address_of(path: &str) -> String {
+    format!("{}{path}", window().location().origin().unwrap_or_default())
+}
+
+/// Whether the user is somewhere particular, for example in an input field.
+pub fn has_focus() -> bool {
+    document()
+        .active_element()
+        .is_some_and(|element| element.tag_name() != "BODY")
+}
+
+pub fn focus(selector: &str) {
+    let element = document().query_selector(selector).ok().flatten();
+    if let Some(element) = element.and_then(|element| element.dyn_into::<HtmlElement>().ok()) {
+        let _ = element.focus();
+    }
+}
+
+/// Has the browser save what the server answers under this address. The server marks its
+/// answer as an attachment, so the app stays open.
+pub fn download(url: &str) {
+    let Ok(anchor) = document().create_element("a") else {
+        return;
+    };
+    let anchor: HtmlAnchorElement = anchor.unchecked_into();
+    anchor.set_href(url);
+    anchor.set_download("");
+    anchor.click();
+}
+
+/// Not every page is allowed to do this. Browsers refuse it without HTTPS.
+pub async fn copy_to_clipboard(text: &str) -> bool {
+    let navigator = window().navigator();
+    match Reflect::get(&navigator, &JsValue::from_str("clipboard")) {
+        Ok(clipboard) if !clipboard.is_undefined() => {
+            JsFuture::from(navigator.clipboard().write_text(text))
+                .await
+                .is_ok()
+        }
+        _ => false,
+    }
+}
+
+/// SHA-256 as lowercase hex. `None` if the browser cannot do that, which is the case
+/// without HTTPS, or if the content cannot be read.
+pub async fn sha256(content: &Blob) -> Option<String> {
+    let crypto = Reflect::get(&window(), &JsValue::from_str("crypto")).ok()?;
+    if Reflect::get(&crypto, &JsValue::from_str("subtle"))
+        .ok()?
+        .is_undefined()
+    {
+        return None;
+    }
+    let bytes = JsFuture::from(content.array_buffer()).await.ok()?;
+    let subtle = window().crypto().ok()?.subtle();
+    let digest = subtle
+        .digest_with_str_and_buffer_source("SHA-256", bytes.unchecked_ref())
+        .ok()?;
+    let digest = Uint8Array::new(&JsFuture::from(digest).await.ok()?).to_vec();
+    Some(digest.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// Whether the browser still has access to a chosen file. It loses it when the file is
+/// changed, moved or deleted.
+pub async fn is_readable(content: &Blob) -> bool {
+    match content.slice_with_f64_and_f64(0.0, 1.0) {
+        Ok(start) => JsFuture::from(start.array_buffer()).await.is_ok(),
+        Err(_) => false,
+    }
+}
+
+/// Tells other tabs of this browser that somebody signed in or out.
+pub fn announce_session_change() {
+    if let Ok(Some(storage)) = window().local_storage() {
+        let _ = storage.set_item(SESSION_CHANGE_KEY, &js_sys::Date::now().to_string());
+    }
+}
+
+/// Name of the entry that [`announce_session_change`] writes. It contains only the time.
+pub const SESSION_CHANGE_KEY: &str = "ar3mis.session-changed";
