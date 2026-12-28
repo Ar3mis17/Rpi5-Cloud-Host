@@ -35,11 +35,16 @@ fi
 id prometheus &> /dev/null || sudo useradd --system --no-create-home --shell /bin/false prometheus
 sudo install -d -o prometheus -g prometheus /etc/prometheus /var/lib/prometheus
 
+# cAdvisor itself uses port 8080, where Pi-hole often has its admin page. A container that is
+# there already keeps the port it has.
+CADVISOR_PORT=$(docker port cadvisor 8080/tcp 2> /dev/null | sed -n '1s/.*://p') || true
+CADVISOR_PORT=${CADVISOR_PORT:-8081}
+
 # Create Prometheus config for Ar3mis Cloud
 if [[ -e /etc/prometheus/prometheus.yml ]]; then
     sudo cp /etc/prometheus/prometheus.yml "/etc/prometheus/prometheus.yml.before-$(date +%Y%m%d%H%M%S)"
 fi
-sudo tee /etc/prometheus/prometheus.yml > /dev/null << 'EOF'
+sudo tee /etc/prometheus/prometheus.yml > /dev/null << EOF
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
@@ -60,7 +65,7 @@ scrape_configs:
 
   - job_name: 'cadvisor'
     static_configs:
-      - targets: ['localhost:8080']
+      - targets: ['localhost:${CADVISOR_PORT}']
         labels:
           service: 'cadvisor'
 EOF
@@ -130,7 +135,7 @@ if ! docker container inspect cadvisor &> /dev/null; then
         --volume=/sys:/sys:ro \
         --volume=/var/lib/docker/:/var/lib/docker:ro \
         --volume=/dev/disk/:/dev/disk:ro \
-        --publish=127.0.0.1:8080:8080 \
+        --publish="127.0.0.1:${CADVISOR_PORT}:8080" \
         gcr.io/cadvisor/cadvisor:v0.49.1
 elif docker port cadvisor | grep -Eq '(0\.0\.0\.0|\[::\]):'; then
     echo "Warning: the cadvisor container of an earlier version can be reached from the whole network." >&2
@@ -147,4 +152,4 @@ echo ""
 echo "Monitoring setup complete. On this computer:"
 echo "Prometheus: http://localhost:9090"
 echo "Node Exporter: http://localhost:9100/metrics"
-echo "cAdvisor: http://localhost:8080"
+echo "cAdvisor: http://localhost:${CADVISOR_PORT}"
