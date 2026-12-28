@@ -1,11 +1,8 @@
 use leptos::{ev, prelude::*};
-use leptos_router::{
-    components::A,
-    hooks::{use_location, use_navigate},
-};
+use leptos_router::{components::A, hooks::use_navigate};
 use shared::ResetPasswordRequest;
 
-use super::PublicPage;
+use super::{own_fragment, PublicPage};
 use crate::{
     api::Api,
     ui::{Form, FormError, Submit, TextField},
@@ -15,13 +12,8 @@ use crate::{
 /// not end up in the logs of the server that delivers this page.
 #[component]
 pub fn ResetPassword() -> impl IntoView {
-    let hash = use_location().hash;
-    let token = move || {
-        hash.get()
-            .trim_start_matches('#')
-            .strip_prefix("token=")
-            .map(str::to_string)
-    };
+    let fragment = own_fragment();
+    let token = move || fragment.with(|text| text.strip_prefix("token=").map(str::to_string));
     view! {
         <PublicPage title="Choose a new password">
             {move || match token().filter(|token| !token.is_empty()) {

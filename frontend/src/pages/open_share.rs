@@ -1,8 +1,8 @@
 use leptos::prelude::*;
-use leptos_router::{components::A, hooks::use_location};
+use leptos_router::components::A;
 use shared::{error_code, ShareAccess, SharedFileResponse};
 
-use super::{login_link, PublicPage};
+use super::{login_link, own_fragment, PublicPage};
 use crate::{
     api::{Api, ApiError},
     format,
@@ -14,8 +14,7 @@ use crate::{
 /// so only the API ever receives it.
 #[component]
 pub fn OpenShare() -> impl IntoView {
-    let hash = use_location().hash;
-    let token = Memo::new(move |_| hash.get().trim_start_matches('#').to_string());
+    let token = own_fragment();
     view! {
         <PublicPage title="Shared file">
             {move || match token.get() {

@@ -45,6 +45,11 @@ test('with one person', async ({ visitor }) => {
   await grace.goTo('My files');
   await grace.signOut();
   grace.tolerate(/status of 401/);
+  const asked = [];
+  grace.page.on('request', (request) => {
+    const token = request.url().split('/shares/access/')[1];
+    if (token) asked.push(token.split('/')[0]);
+  });
   await grace.page.goto(link);
   await expect(grace.page.getByText('Sign in to open it.')).toBeVisible();
   await grace.page.getByRole('link', { name: 'Sign in' }).click();
@@ -53,6 +58,8 @@ test('with one person', async ({ visitor }) => {
   const opened = await grace.download(grace.button('Download'));
   expect(opened.name).toBe('plan.pdf');
   expect(sha256(opened.content)).toBe(sha256(plan.buffer));
+  // Never for what is in the address of the sign-in page.
+  expect(new Set(asked)).toEqual(new Set([link.split('#')[1]]));
 
   await ada.button(`End access for ${grace.email}`).click();
   await expect(ada.dialog).toContainText('Only you.');

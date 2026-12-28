@@ -160,14 +160,17 @@ impl<'a> Call<'a> {
     }
 }
 
-/// Stops a request when it takes too long, and also when nobody waits for it any more.
+/// Stops a request when it takes too long, and an upload also when nobody waits for it any
+/// more. Everything else is short and simply ends unheard. To stop it as well would not only
+/// be pointless: it can crash the network process of WebKit, and with it go the cookies.
 struct Deadline {
     controller: AbortController,
+    is_upload: bool,
     _timeout: Timeout,
 }
 
 impl Deadline {
-    fn new(timeout_ms: u32) -> Option<Self> {
+    fn new(timeout_ms: u32, is_upload: bool) -> Option<Self> {
         let controller = AbortController::new().ok()?;
         let timeout = Timeout::new(timeout_ms, {
             let controller = controller.clone();
@@ -175,6 +178,7 @@ impl Deadline {
         });
         Some(Self {
             controller,
+            is_upload,
             _timeout: timeout,
         })
     }
@@ -182,7 +186,9 @@ impl Deadline {
 
 impl Drop for Deadline {
     fn drop(&mut self) {
-        self.controller.abort();
+        if self.is_upload {
+            self.controller.abort();
+        }
     }
 }
 
@@ -209,7 +215,8 @@ impl Api {
 
     /// Sends a request once and returns the body of a successful answer.
     async fn attempt(self, call: &Call<'_>) -> ApiResult<String> {
-        let deadline = Deadline::new(call.timeout_ms);
+        let is_upload = matches!(call.payload, Payload::Content(_));
+        let deadline = Deadline::new(call.timeout_ms, is_upload);
         let mut request = RequestBuilder::new(&format!("{BASE}{}", call.path))
             .method(call.method.clone())
             .credentials(RequestCredentials::Include)

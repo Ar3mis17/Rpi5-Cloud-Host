@@ -89,6 +89,19 @@ fn current_page() -> Memo<i64> {
     })
 }
 
+/// The part of the address after the `#`, where links have their secret. The router changes
+/// the address before it removes the old page, and what is there then belongs to the new one.
+fn own_fragment() -> Memo<String> {
+    let location = use_location();
+    let path = location.pathname.get_untracked();
+    Memo::new(move |last: Option<&String>| match last {
+        Some(last) if location.pathname.with(|now| *now != path) => last.clone(),
+        _ => location
+            .hash
+            .with(|hash| hash.trim_start_matches('#').to_string()),
+    })
+}
+
 /// The address of a folder in this app.
 fn folder_path(folder: Option<i64>) -> String {
     match folder {
