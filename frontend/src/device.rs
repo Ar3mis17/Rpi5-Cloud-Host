@@ -2,9 +2,9 @@
 
 use js_sys::{Reflect, Uint8Array};
 use leptos::prelude::{document, request_animation_frame, window};
-use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen::{closure::Closure, JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{Blob, FocusOptions, HtmlAnchorElement, HtmlElement};
+use web_sys::{Blob, BroadcastChannel, FocusOptions, HtmlAnchorElement, HtmlElement};
 
 pub fn remove_boot_message() {
     if let Some(element) = document().get_element_by_id("boot") {
@@ -111,12 +111,27 @@ pub async fn is_readable(content: &Blob) -> bool {
     }
 }
 
-/// Tells other tabs of this browser that somebody signed in or out.
-pub fn announce_session_change() {
-    if let Ok(Some(storage)) = window().local_storage() {
-        let _ = storage.set_item(SESSION_CHANGE_KEY, &js_sys::Date::now().to_string());
-    }
+thread_local! {
+    /// Leads to all other tabs of this browser in which the app is open.
+    static OTHER_TABS: Option<BroadcastChannel> =
+        BroadcastChannel::new("ar3mis.session-changed").ok();
 }
 
-/// Name of the entry that [`announce_session_change`] writes. It contains only the time.
-pub const SESSION_CHANGE_KEY: &str = "ar3mis.session-changed";
+/// Tells the other tabs that somebody signed in or out, but not who.
+pub fn announce_session_change() {
+    OTHER_TABS.with(|tabs| {
+        if let Some(tabs) = tabs {
+            let _ = tabs.post_message(&JsValue::NULL);
+        }
+    });
+}
+
+/// Runs something whenever another tab has announced a change, as long as this page is open.
+pub fn on_session_change(react: impl Fn() + 'static) {
+    OTHER_TABS.with(|tabs| {
+        if let Some(tabs) = tabs {
+            let react = Closure::<dyn Fn()>::new(react).into_js_value();
+            tabs.set_onmessage(Some(react.unchecked_ref()));
+        }
+    });
+}

@@ -36,6 +36,7 @@ features = [
     "AbortSignal",
     "BeforeUnloadEvent",
     "Blob",
+    "BroadcastChannel",
     "Clipboard",
     "Crypto",
     "DataTransfer",
@@ -57,8 +58,6 @@ features = [
     "Navigator",
     "RequestCache",
     "RequestCredentials",
-    "Storage",
-    "StorageEvent",
     "SubtleCrypto",
     "Window",
 ]

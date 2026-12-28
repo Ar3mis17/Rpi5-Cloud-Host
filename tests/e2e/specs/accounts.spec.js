@@ -2,6 +2,7 @@ import { MAIL_URL } from '../stack.js';
 import { expect, file, PASSWORD, test } from '../support.js';
 
 const NEW_PASSWORD = 'another long passphrase 2';
+const LINK_SENT = 'If this address belongs to an account, an email with a reset link is on its way.';
 
 test('register, sign out and sign in with the email address', async ({ visitor }) => {
   const ada = await visitor('ada');
@@ -71,6 +72,31 @@ test('the session is renewed without anybody noticing', async ({ visitor }) => {
   await ada.loseAccess();
   const saved = await ada.download(ada.button('Download notes.txt'));
   expect(saved.content.equals(notes.buffer)).toBe(true);
+});
+
+test('signing in or out applies to all tabs, but does not disturb a form', async ({ visitor }) => {
+  const ada = await visitor('ada');
+  await ada.register();
+  const tab = await ada.openTab();
+  // Every time, the other tabs ask the server who is signed in now.
+  const hasAsked = () => tab.page.waitForResponse('**/auth/session');
+
+  await tab.page.goto('/forgot-password');
+  await tab.field('Email').fill(ada.email);
+  await Promise.all([hasAsked(), ada.signOut()]);
+  await tab.page.route('**/auth/forgot-password', async (route) => {
+    await Promise.all([hasAsked(), ada.signIn()]);
+    await route.continue();
+  });
+  await tab.button('Send reset link').click();
+  await expect(tab.page.getByRole('status')).toHaveText(LINK_SENT);
+
+  await tab.page.goto('/dashboard');
+  await expect(tab.heading('My files')).toBeVisible();
+  await ada.signOut();
+  await expect(tab.heading('Sign in')).toBeVisible();
+  await ada.signIn();
+  await expect(tab.heading('My files')).toBeVisible();
 });
 
 test('changing the password signs out everywhere else', async ({ visitor }) => {
@@ -156,9 +182,7 @@ test('a forgotten password is replaced with the link from the email', async ({ v
     await ada.page.goto('/forgot-password');
     await ada.field('Email').fill(address);
     await ada.button('Send reset link').click();
-    await expect(ada.page.getByRole('status')).toHaveText(
-      'If this address belongs to an account, an email with a reset link is on its way.',
-    );
+    await expect(ada.page.getByRole('status')).toHaveText(LINK_SENT);
   }
 
   const link = await linkFromMail(ada.page.request, ada.email);

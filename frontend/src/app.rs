@@ -1,6 +1,6 @@
 //! The frame around all pages: shared state and routes.
 
-use leptos::{ev, prelude::*, task::spawn_local};
+use leptos::{prelude::*, task::spawn_local};
 use leptos_meta::{provide_meta_context, Title};
 use leptos_router::{
     components::{ParentRoute, Route, Router, Routes},
@@ -37,12 +37,7 @@ pub fn App() -> impl IntoView {
 
     spawn_local(api.load_session());
     // Signing in or out in one tab applies to all of them, since they share the cookies.
-    let listener = window_event_listener(ev::storage, move |event| {
-        if event.key().as_deref() == Some(device::SESSION_CHANGE_KEY) {
-            spawn_local(api.load_session());
-        }
-    });
-    on_cleanup(move || listener.remove());
+    device::on_session_change(move || spawn_local(api.load_session()));
 
     view! {
         <Title formatter=|page: String| match page.as_str() {

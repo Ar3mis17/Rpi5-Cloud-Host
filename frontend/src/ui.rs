@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, future::Future, time::Duration};
 use leptos::{
     ev, html,
     prelude::*,
-    task::{spawn_local, spawn_local_scoped_with_cancellation},
+    task::{spawn_local, spawn_local_scoped_with_cancellation, tick},
 };
 use leptos_router::components::A;
 use shared::Validate;
@@ -310,6 +310,9 @@ impl Form {
         // Continues if the form is closed meanwhile. The server is probably doing it anyway.
         spawn_local(async move {
             let result = send(request).await;
+            // If this leads to another page, that comes first, and the form is gone. Leptos would
+            // otherwise update it once more after its signals are gone, and crash.
+            tick().await;
             self.busy.set(false);
             if let Err(error) = result {
                 self.fail(error);

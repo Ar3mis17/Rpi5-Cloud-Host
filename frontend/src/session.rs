@@ -78,11 +78,11 @@ impl Session {
     /// Takes over what the server says. Returns whether a refresh would sign the user in.
     pub fn update(self, info: SessionInfo) -> bool {
         self.csrf_token.set_value(info.csrf_token);
-        self.features.set(Some(info.features));
+        set_if_changed(self.features, Some(info.features));
         match info.user {
             Some(user) => self.set_user(user),
             None if info.refreshable => return true,
-            None => self.state.set(SessionState::SignedOut),
+            None => set_if_changed(self.state, SessionState::SignedOut),
         }
         false
     }
@@ -102,16 +102,15 @@ impl Session {
         }
         self.notice.set(None);
         self.has_left.set_value(false);
-        // Pages are rebuilt when this changes, so it should not without a reason.
-        let next = SessionState::SignedIn(user);
-        if self.state.with_untracked(|state| *state != next) {
-            self.state.set(next);
-        }
+        set_if_changed(self.state, SessionState::SignedIn(user));
     }
 
-    /// Whoever is signed in stays signed in until the server says otherwise.
+    /// Whoever is signed in or out stays that way until the server says otherwise.
     pub fn unknown(self, error: ApiError) {
-        if !self.is_signed_in_now() {
+        let is_known = self.state.with_untracked(|state| {
+            matches!(state, SessionState::SignedIn(_) | SessionState::SignedOut)
+        });
+        if !is_known {
             self.state.set(SessionState::Unknown(error));
         }
     }
@@ -128,7 +127,7 @@ impl Session {
 
     pub fn signed_out(self) {
         self.csrf_token.set_value(None);
-        self.state.set(SessionState::SignedOut);
+        set_if_changed(self.state, SessionState::SignedOut);
     }
 
     /// The session was revoked or has expired. Everything private disappears with the
@@ -145,5 +144,13 @@ impl Session {
 
     pub fn set_notice(self, notice: &str) {
         self.notice.set(Some(notice.into()));
+    }
+}
+
+/// Pages are rebuilt when one of these changes, and a form that is rebuilt is empty again. The
+/// server is also asked while somebody is typing, for example when another tab signs out.
+fn set_if_changed<T: PartialEq + Send + Sync + 'static>(signal: RwSignal<T>, next: T) {
+    if signal.with_untracked(|current| *current != next) {
+        signal.set(next);
     }
 }

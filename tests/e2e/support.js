@@ -35,6 +35,12 @@ export class Visitor {
     this.complaints.push(text);
   }
 
+  /** The same person in another tab of the same browser. */
+  async openTab() {
+    const tab = new Visitor(await this.page.context().newPage(), this.name);
+    return Object.assign(tab, { name: this.name, email: this.email, complaints: this.complaints });
+  }
+
   /** Chromium reports every answer that is an error, also the ones the app expects. */
   tolerate(...patterns) {
     this.#tolerated.push(...patterns);
