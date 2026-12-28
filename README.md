@@ -34,7 +34,9 @@ Browser ── HTTPS ──► Caddy ──┬── /api, /health ──► API
 
 ## Try it out
 
-You need Docker with Compose, on Linux, macOS or Windows. Nothing else has to be installed.
+You need Docker with Compose, on Linux, macOS or Windows, and 5 GB of free memory for the first
+build. Nothing else has to be installed. Do not do this on a Raspberry Pi with 4 GB: other services
+there could run out of memory. [Install on the Raspberry Pi](#install-on-the-raspberry-pi) needs less.
 `--depth 1` leaves out the history, which contains several hundred megabytes of old build results.
 
 ```bash
@@ -237,8 +239,8 @@ scripts/preflight.sh
 docker compose build
 ```
 
-Compiling takes a while on a Raspberry Pi, with two compilers at a time so that the memory is
-sufficient. Then start it and wait until it is healthy:
+Compiling takes a while on a Raspberry Pi. It uses two compilers at a time, so that 2 GB of free
+memory are enough. `free -h` shows them as available. Then start it and wait until it is healthy:
 
 ```bash
 docker compose up --detach --wait
