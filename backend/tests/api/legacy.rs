@@ -178,6 +178,23 @@ async fn a_fastapi_installation_keeps_its_accounts_files_and_shares() {
     );
 }
 
+/// The former API created missing tables when it started. Where nobody ran Alembic before,
+/// there is no `alembic_version`.
+#[tokio::test]
+async fn a_fastapi_database_without_alembic_is_converted_as_well() {
+    let site = fastapi_site().await;
+    site.sql("DROP TABLE alembic_version").await;
+    let (success, output) = site.run(&["serve"]);
+    assert!(!success && output.contains("upgrade-legacy"), "{output}");
+    let (success, report) = site.run(&["upgrade-legacy", "--apply", "--verify-checksums"]);
+    assert!(
+        success
+            && report.contains("Accounts: 2. Folders: 1. Files: 4,")
+            && report.contains("The database was converted."),
+        "{report}"
+    );
+}
+
 #[tokio::test]
 async fn a_conversion_that_cannot_be_right_is_refused() {
     let mut site = fastapi_site().await;
