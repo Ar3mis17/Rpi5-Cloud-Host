@@ -315,7 +315,9 @@ sudo nano /etc/caddy/ar3mis.env
 ```
 
 The second one checks the configuration before it replaces anything, keeps the former files as
-`*.before-*`, and restarts Caddy. If Caddy does not start, it puts the former files back:
+`*.before-*`, and starts Caddy as `caddy-pihole.service`. The `caddy.service` that comes with the
+package is switched off, because only one of them can run. If Caddy does not start, everything is put
+back as it was:
 
 ```bash
 sudo caddy/config/install-system.sh
@@ -335,9 +337,10 @@ several customers (CGNAT). At home, `AR3MIS_TLS=internal` works without any of t
 Pi-hole keeps answering on port 53. Caddy does not use it and also runs when Pi-hole does not.
 
 **Other websites on port 80 or 443**, such as the admin page of Pi-hole, belong in files of their own
-in `/etc/caddy/sites`. `install-system.sh` replaces the Caddyfile but never these. This one shows
-Pi-hole, if it listens on port 8080, to your own network under the address of the Raspberry Pi. It only
-fits together with a tunnel, because Caddy needs port 80 itself otherwise:
+in `/etc/caddy/sites`. `install-system.sh` replaces the Caddyfile but never these. If the Caddyfile that
+it finds is for other websites, they move there and stay available. This one shows Pi-hole, if it listens
+on port 8080, to your own network under the address of the Raspberry Pi. It only fits together with a
+tunnel, because Caddy needs port 80 itself otherwise:
 
 ```text
 # /etc/caddy/sites/pihole.caddy
