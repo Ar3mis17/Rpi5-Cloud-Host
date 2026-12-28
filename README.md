@@ -260,8 +260,8 @@ Skip this if the app should come from the Raspberry Pi, see below.
 
 In the settings of the Vercel project, under *Build and Deployment*, set **Root Directory** to
 `frontend` and leave **Include files outside the root directory** switched on. Everything else is in
-`frontend/vercel.json`. No environment variables are needed. The first build takes about five
-minutes, because it installs Rust, later ones about one minute.
+`frontend/vercel.json`. No environment variables are needed. The first build takes about twelve
+minutes, because it compiles the tools that the project needs. Later ones take a few minutes.
 
 The Raspberry Pi has to be able to read the app without signing in to Vercel:
 
