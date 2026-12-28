@@ -1,6 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 import { BASE_URL } from './stack.js';
 
+// Otherwise Chromium cannot save files with names that are not English.
+const env = { ...process.env, LC_ALL: 'C.UTF-8' };
+
 export default defineConfig({
   testDir: 'specs',
   globalSetup: './setup.js',
@@ -14,8 +17,7 @@ export default defineConfig({
   use: {
     baseURL: BASE_URL,
     actionTimeout: 10_000,
-    // Otherwise Chromium cannot save files with names that are not English.
-    launchOptions: { env: { ...process.env, LC_ALL: 'C.UTF-8' } },
+    launchOptions: { env },
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },
@@ -29,7 +31,16 @@ export default defineConfig({
     },
     { name: 'phone', testIgnore: 'restarts.spec.js', use: { ...devices['Pixel 7'] } },
     // The other two engines. Safari uses WebKit, on iPhones as well.
-    { name: 'firefox', testIgnore: 'restarts.spec.js', use: { ...devices['Desktop Firefox'] } },
+    {
+      name: 'firefox',
+      testIgnore: 'restarts.spec.js',
+      use: {
+        ...devices['Desktop Firefox'],
+        // Firefox suggests addresses that were entered before, in a list below the field. If it
+        // opens just before a click, it gets the click instead of the button behind it.
+        launchOptions: { env, firefoxUserPrefs: { 'browser.formfill.enable': false } },
+      },
+    },
     { name: 'iphone', testIgnore: 'restarts.spec.js', use: { ...devices['iPhone 15'] } },
   ],
 });

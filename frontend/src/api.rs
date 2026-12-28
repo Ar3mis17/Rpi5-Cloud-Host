@@ -161,8 +161,7 @@ impl<'a> Call<'a> {
 }
 
 /// Stops a request when it takes too long, and an upload also when nobody waits for it any
-/// more. Everything else is short and simply ends unheard. To stop it as well would not only
-/// be pointless: it can crash the network process of WebKit, and with it go the cookies.
+/// more. Everything else is short and simply ends unheard.
 struct Deadline {
     controller: AbortController,
     is_upload: bool,
