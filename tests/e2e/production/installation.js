@@ -40,6 +40,15 @@ function run(command, args, { cwd, input = '' } = {}) {
   });
 }
 
+/**
+ * Docker changes the network of this computer whenever it starts or removes something. With
+ * IPv6, the last change comes up to two seconds later. At each of them, Chromium drops the
+ * requests that are running over HTTP/2, so this has to be over before a page is used.
+ */
+export function networkHasSettled() {
+  return new Promise((resolve) => setTimeout(resolve, 3000));
+}
+
 async function succeed(command, args, options) {
   const { code, output } = await run(command, args, options);
   if (code !== 0) throw new Error(`${command} ${args.join(' ')} failed with ${code}:\n${output}`);

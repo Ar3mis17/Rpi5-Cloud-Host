@@ -7,9 +7,10 @@ export default defineConfig({
   globalSetup: './production/setup.js',
   outputDir: 'test-results-production',
   forbidOnly: Boolean(process.env.CI),
-  // The tests in a file continue where the one before has ended.
+  // The tests in a file continue where the one before has ended. The files take turns as well,
+  // because of what networkHasSettled() is for.
   fullyParallel: false,
-  workers: 2,
+  workers: 1,
   timeout: 180_000,
   expect: { timeout: 15_000 },
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report-production' }]],

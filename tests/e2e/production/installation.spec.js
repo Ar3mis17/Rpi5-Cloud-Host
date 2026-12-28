@@ -3,7 +3,7 @@
 import { readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { CHUNK, expect, file, PASSWORD, sha256, test } from '../support.js';
-import { Installation } from './installation.js';
+import { Installation, networkHasSettled } from './installation.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -27,6 +27,7 @@ async function health() {
 
 /** Somebody whose account was created on the server. */
 async function known(visitor, name) {
+  await networkHasSettled();
   const person = await visitor(name);
   Object.assign(person, { name, email: `${name}@example.test` });
   return person;
@@ -198,6 +199,7 @@ test('a backup brings back what was lost since', async ({ visitor }) => {
   await rename(restored, site.data);
   await site.compose('up', '--detach', '--wait');
 
+  await networkHasSettled();
   await ada.page.context().clearCookies();
   await ada.signIn();
   await expect(ada.row('later.bin')).toBeHidden();
