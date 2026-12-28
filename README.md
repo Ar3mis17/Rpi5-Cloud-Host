@@ -350,17 +350,26 @@ http://:80 {
 <summary>From the internet without port forwarding: Tailscale Funnel</summary>
 
 This works behind CGNAT and needs neither a domain nor open ports. **Everybody on the internet can then
-open the sign-in page**, so use a good password and leave `AR3MIS_REGISTRATION_ENABLED` off. Tailscale
-has to be connected on the Raspberry Pi. This shows its name, which ends with `.ts.net`, and what
-Tailscale already publishes:
+open the sign-in page**, so use a good password and leave `AR3MIS_REGISTRATION_ENABLED` off.
+
+First look at what Tailscale already publishes on the Raspberry Pi:
 
 ```bash
-tailscale status --json | grep -m 1 DNSName; tailscale serve status
+tailscale serve status
 ```
 
-Set `AR3MIS_PUBLIC_BASE_URL` in `backend/.env` to `https://` and that name, without the dot at the end,
-and run `docker compose up --detach --wait` again. In `/etc/caddy/ar3mis.env`, use these instead of the
-address and `AR3MIS_TLS`:
+Every port leads to one app, and publishing another one there **replaces** it. These steps use the port
+8443, so an app at the usual port 443 stays as it is. This shows the name of the Raspberry Pi and the
+ports that Tailscale allows:
+
+```bash
+tailscale status --peers=false --json | grep -oE '"DNSName": "[^"]+|funnel-ports[^"]+' | sort -u
+```
+
+Set `AR3MIS_PUBLIC_BASE_URL` in `backend/.env` to that name with the port, but without the dot at the
+end of the name, for example `https://pi.tail1234.ts.net:8443`. It takes effect with
+`docker compose up --detach --wait`. In `/etc/caddy/ar3mis.env`, use these two instead of the address
+and `AR3MIS_TLS`:
 
 ```text
 AR3MIS_HTTPS=tunnel
@@ -377,14 +386,21 @@ Run `install-system.sh` as above, then publish it. The first time, Tailscale may
 have to allow this:
 
 ```bash
-sudo tailscale funnel --bg 8090
+sudo tailscale funnel --bg --https=8443 8090
 ```
 
 To take it off the internet again, but keep it for your own devices with Tailscale:
 
 ```bash
-sudo tailscale funnel --https=443 off && sudo tailscale serve --bg 8090
+sudo tailscale serve --bg --https=8443 8090
 ```
+
+`sudo tailscale serve --https=8443 off` ends that as well. Never use `tailscale serve reset` for it: that
+also removes all other apps.
+
+Apps under the same name are not completely separate, because browsers send cookies to all ports of a
+name. Somebody who has taken over one of them could get hold of sessions of the others. Only a name of
+its own prevents that, for example a domain.
 
 </details>
 

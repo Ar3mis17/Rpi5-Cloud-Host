@@ -45,7 +45,7 @@ check_caddy() {
 	address=$(setting AR3MIS_CADDY_ADDRESS "127.0.0.1:$port")
 	if [[ $address == http://* ]]; then
 		# Behind a tunnel, Caddy itself has no HTTPS.
-		answer=$(health --header "Host: $host" "$address/health")
+		answer=$(health --header "Host: ${url#*://}" "$address/health")
 		if json_has "$answer" status healthy; then
 			report OK caddy "$address, for $url"
 		else

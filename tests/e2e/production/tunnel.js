@@ -1,16 +1,18 @@
-// Stands in for Tailscale Funnel: takes care of HTTPS and passes everything on to Caddy on the
-// same computer. Like Tailscale, it replaces what a visitor claims about the own address.
-// The tests choose the address with x-test-visitor. Runs in a container, see installation.js.
+// Stands in for Tailscale Funnel: takes care of HTTPS and passes everything on to programs on
+// the same computer, a different one for every port. Like Tailscale, it replaces what a visitor
+// claims about the own address. The tests choose the address with x-test-visitor. Runs in a
+// container, see installation.js.
 //
-//   node tunnel.js CERTIFICATE KEY PORT TARGET_PORT
+//   node tunnel.js CERTIFICATE KEY PORT:TARGET_PORT...
 
 import { readFileSync } from 'node:fs';
 import { request as forward } from 'node:http';
 import { createServer } from 'node:https';
 
-const [cert, key, port, target] = process.argv.slice(2);
+const [certificate, key, ...ports] = process.argv.slice(2);
+const files = { cert: readFileSync(certificate), key: readFileSync(key) };
 
-createServer({ cert: readFileSync(cert), key: readFileSync(key) }, (request, response) => {
+function pass(target, request, response) {
   const { 'x-test-visitor': visitor = '203.0.113.1', ...headers } = request.headers;
   Object.assign(headers, {
     'x-forwarded-for': visitor,
@@ -24,4 +26,8 @@ createServer({ cert: readFileSync(cert), key: readFileSync(key) }, (request, res
   });
   passed.on('error', () => response.destroy());
   request.pipe(passed);
-}).listen(Number(port));
+}
+
+for (const [port, target] of ports.map((pair) => pair.split(':').map(Number))) {
+  createServer(files, (request, response) => pass(target, request, response)).listen(port);
+}

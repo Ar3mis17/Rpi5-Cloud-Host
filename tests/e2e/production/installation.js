@@ -21,6 +21,8 @@ const TESTS = '/tests';
 
 export const HOST = 'cloud.localhost';
 export const HTTPS_PORT = 18443;
+/** Where the ports of that name are on this computer. */
+export const PORTS = { 80: 18480, 443: HTTPS_PORT, 8443: 18444 };
 
 // Settings from the shell must not get into the test.
 const environment = Object.fromEntries(
@@ -175,7 +177,7 @@ AR3MIS_CADDY_CA=${root}/root.crt
     await succeed('docker', [
       ...['run', '--detach', '--name', `${this.name}-caddy`, '--env-file', file],
       ...['--network', `${this.name}_ar3mis-cloud-internal`],
-      ...['--publish', `127.0.0.1:${HTTPS_PORT}:443`, '--publish', '127.0.0.1:18480:80'],
+      ...Object.entries(PORTS).flatMap(([port, here]) => ['--publish', `127.0.0.1:${here}:${port}`]),
       ...['--volume', `${this.app}/caddy/config/Caddyfile:/etc/caddy/Caddyfile:ro`],
       ...['--volume', `${this.app}/caddy/config/app.caddy:/etc/caddy/app.caddy:ro`],
       ...['--volume', `${this.root}/sites:/etc/caddy/sites:ro`],
@@ -190,9 +192,10 @@ AR3MIS_CADDY_CA=${root}/root.crt
       ...['--volume', `${this.app}/frontend/vercel.json:/vercel.json:ro`],
       ...[NODE_IMAGE, 'node', `${TESTS}/production/vercel.js`, '/vercel.json', '/app', '3000'],
     ]);
-    if (settings.AR3MIS_HTTPS === 'tunnel') await this.startTunnel();
+    const isTunnel = settings.AR3MIS_HTTPS === 'tunnel';
+    if (isTunnel) await this.startTunnel();
     const isReady = async () => {
-      if (settings.AR3MIS_HTTPS === 'tunnel') return (await this.get('/')).status === 200;
+      if (isTunnel) return (await this.get('/', { port: 8443 })).status === 200;
       const authority = '/var/caddy/pki/authorities/local/root.crt';
       const { code, output } = await run('docker', ['exec', `${this.name}-caddy`, 'cat', authority]);
       if (code !== 0) return false;
@@ -208,6 +211,7 @@ AR3MIS_CADDY_CA=${root}/root.crt
     }
   }
 
+  /** With another app at the usual port of the same name, and Caddy at a second one. */
   async startTunnel() {
     const [certificate, key] = [`${this.root}/root.crt`, `${this.root}/tunnel.key`];
     await succeed('openssl', [
@@ -220,7 +224,7 @@ AR3MIS_CADDY_CA=${root}/root.crt
       ...['--network', `container:${this.name}-caddy`],
       ...['--volume', `${REPOSITORY}/tests/e2e:${TESTS}:ro`, '--volume', `${this.root}:/tunnel:ro`],
       ...[NODE_IMAGE, 'node', `${TESTS}/production/tunnel.js`],
-      ...['/tunnel/root.crt', '/tunnel/tunnel.key', '443', '8090'],
+      ...['/tunnel/root.crt', '/tunnel/tunnel.key', '443:3001', '8443:8090'],
     ]);
   }
 
@@ -245,33 +249,32 @@ AR3MIS_CADDY_CA=${root}/root.crt
   }
 
   /** A request through Caddy, with a certificate that has to be valid. */
-  async get(address, { scheme = 'https', method = 'GET', headers = {}, body } = {}) {
-    const port = scheme === 'https' ? HTTPS_PORT : 18480;
+  async get(address, { port = 443, method = 'GET', headers = {}, body } = {}) {
+    const url = new URL(address, port === 80 ? `http://${HOST}` : `https://${HOST}:${port}`);
     const { output } = await run('curl', [
       ...['--silent', '--show-error', '--include', '--max-time', '15', '--http1.1'],
       ...['--noproxy', '*'],
       ...(method === 'HEAD' ? ['--head'] : ['--request', method]),
-      ...['--cacert', `${this.root}/root.crt`, '--connect-to', `::127.0.0.1:${port}`],
+      ...['--cacert', `${this.root}/root.crt`, '--connect-to', `::127.0.0.1:${PORTS[port]}`],
       ...Object.entries(headers).flatMap((header) => ['--header', header.join(': ')]),
       ...(body === undefined ? [] : ['--data-binary', body]),
-      `${scheme}://${HOST}${address}`,
+      url.href,
     ]);
     const [head, ...content] = output.split('\r\n\r\n');
     const [status, ...lines] = head.split('\r\n');
+    const received = new Headers(
+      lines.map((line) => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 1)]),
+    );
     return {
       status: Number(status.split(' ')[1]),
-      headers: Object.fromEntries(
-        lines.map((line) => [
-          line.slice(0, line.indexOf(':')).toLowerCase(),
-          line.slice(line.indexOf(':') + 1).trim(),
-        ]),
-      ),
+      // One that is there twice gets both values here, so it is noticed.
+      headers: Object.fromEntries(received),
       body: content.join('\r\n\r\n'),
     };
   }
 
-  async set(name, value) {
-    await appendFile(path.join(this.app, '.env'), `${name}=${value}\n`);
+  async set(name, value, file = '.env') {
+    await appendFile(path.join(this.app, file), `${name}=${value}\n`);
   }
 
   async removeContainers() {

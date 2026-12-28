@@ -1,9 +1,10 @@
 // The way through the README: installing, using, backing up, restoring.
 
 import { readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import path from 'node:path';
 import { CHUNK, expect, file, PASSWORD, sha256, test } from '../support.js';
-import { Installation, networkHasSettled } from './installation.js';
+import { HOST, Installation, networkHasSettled } from './installation.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -92,7 +93,7 @@ test('Caddy brings the app from Vercel and the API together', async () => {
     expect(JSON.parse((await site.get(address)).body), address).toMatchObject({ status: 'healthy' });
   }
 
-  const insecure = await site.get('/dashboard', { scheme: 'http' });
+  const insecure = await site.get('/dashboard', { port: 80 });
   expect(insecure).toMatchObject({ status: 308, headers: { location: 'https://cloud.localhost/dashboard' } });
 });
 
@@ -226,46 +227,94 @@ test('the app can also come from this computer', async ({ visitor }) => {
   await grace.signIn();
 });
 
-test('a tunnel can take care of HTTPS', async ({ visitor }) => {
-  const neighbour = 'http://:80 {\n\trespond "the page of Pi-hole"\n}\n';
-  await site.startCaddy(
-    { AR3MIS_HTTPS: 'tunnel', AR3MIS_SITE_ADDRESS: 'http://:8090' },
-    { 'pihole.caddy': neighbour },
-  );
-  // Other websites are only there for the own network, and Caddy only for the tunnel.
-  expect((await site.direct('/admin')).output).toBe('the page of Pi-hole');
-  expect((await site.get('/admin')).body).toContain('<!DOCTYPE html>');
-  expect((await site.direct(':8090/health')).code).not.toBe(0);
+test.describe('behind a tunnel', () => {
+  const address = `https://${HOST}:8443`;
+  test.use({ baseURL: address });
 
-  const kim = await known(visitor, 'ada');
-  await kim.signIn();
-  for (const cookie of await kim.page.context().cookies()) {
-    expect(cookie).toMatchObject({ secure: true, httpOnly: true, sameSite: 'Strict' });
-  }
-  const sent = file('through the tunnel.bin', CHUNK + 11);
-  await kim.upload(sent);
-  const saved = await kim.download(kim.button(`Download ${sent.name}`));
-  expect(sha256(saved.content)).toBe(sha256(sent.buffer));
-
-  // Somebody who guesses passwords only locks out the own address, whatever they claim it is.
-  const guess = (from, claimed) =>
-    site.get('/api/v1/auth/login', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-test-visitor': from,
-        'x-forwarded-for': claimed,
+  test('works next to another app with the same name', async ({ visitor }) => {
+    await site.set('AR3MIS_PUBLIC_BASE_URL', address, 'backend/.env');
+    await site.compose('up', '--detach', '--wait');
+    await site.startCaddy(
+      { AR3MIS_HTTPS: 'tunnel', AR3MIS_SITE_ADDRESS: 'http://:8090' },
+      {
+        'pihole.caddy': 'http://:80 {\n\trespond "the page of Pi-hole"\n}\n',
+        // The tunnel leads to this one at the usual port.
+        'neighbour.caddy': `http://:3001 {
+          header Set-Cookie "neighbour=signed-in; Path=/; Secure; HttpOnly"
+          respond "another app"
+        }`,
       },
-      body: JSON.stringify({ email: 'ada@example.test', password: 'wrong' }),
-    });
-  const answers = [];
-  for (let i = 0; i < 11; i += 1) {
-    answers.push((await guess('198.51.100.7', `192.0.2.${i}`)).status);
-  }
-  expect(answers[0]).toBe(401);
-  expect(answers.at(-1)).toBe(429);
-  expect((await guess('198.51.100.8', '198.51.100.7')).status).toBe(401);
+    );
+    // Other websites are only there for the own network, and Caddy only for the tunnel.
+    expect((await site.direct('/admin')).output).toBe('the page of Pi-hole');
+    expect((await site.get('/admin', { port: 8443 })).body).toContain('<!DOCTYPE html>');
+    expect((await site.direct(':8090/health')).code).not.toBe(0);
+    // Browsers would apply this to the other app as well, and to everything else on this computer.
+    for (const page of ['/', '/health', '/api/v1/unknown']) {
+      const { headers } = await site.get(page, { port: 8443 });
+      expect(headers).not.toHaveProperty('strict-transport-security');
+    }
 
-  await site.set('AR3MIS_CADDY_ADDRESS', 'http://127.0.0.1:18481');
-  expect((await site.script('health-check.sh')).output).toMatch(/^FAILED +caddy +http:\/\/127\.0\.0\.1:18481/m);
+    const [ada, guest] = [await known(visitor, 'ada'), await visitor('guest')];
+    await ada.page.goto(`https://${HOST}/`);
+    await expect(ada.page.getByText('another app')).toBeVisible();
+    await ada.signIn();
+    const sent = file('through the tunnel.bin', CHUNK + 11);
+    await ada.upload(sent);
+    await ada.button(`Share ${sent.name}`).click();
+    await ada.dialog.getByLabel('Anyone with the link').check();
+    await ada.button('Share').click();
+    const link = await ada.dialog.getByRole('status').getByLabel('Share link').inputValue();
+    expect(link.split('#')[0]).toBe(`${address}/share`);
+    await guest.page.goto(link);
+    const saved = await guest.download(guest.button('Download'));
+    expect(sha256(saved.content)).toBe(sha256(sent.buffer));
+
+    // Browsers do not tell ports apart when they send cookies, only paths.
+    const cookies = await ada.page.context().cookies();
+    const own = cookies.filter(({ name }) => name !== 'neighbour');
+    expect(own.length).toBe(cookies.length - 1);
+    for (const cookie of own) {
+      expect(cookie).toMatchObject({ secure: true, httpOnly: true, sameSite: 'Strict' });
+      expect(cookie.path).toMatch(/^\/api\/v1/);
+    }
+
+    // Somebody who guesses passwords only locks out the own address, whatever they claim it is.
+    const guess = (from, claimed) =>
+      site.get('/api/v1/auth/login', {
+        port: 8443,
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-test-visitor': from,
+          'x-forwarded-for': claimed,
+        },
+        body: JSON.stringify({ email: 'ada@example.test', password: 'wrong' }),
+      });
+    const answers = [];
+    for (let i = 0; i < 11; i += 1) {
+      answers.push((await guess('198.51.100.7', `192.0.2.${i}`)).status);
+    }
+    expect(answers[0]).toBe(401);
+    expect(answers.at(-1)).toBe(429);
+    expect((await guess('198.51.100.8', '198.51.100.7')).status).toBe(401);
+  });
+
+  test('the health check asks Caddy without the tunnel', async () => {
+    await site.set('AR3MIS_CADDY_ADDRESS', 'http://127.0.0.1:18481');
+    const caddy = async () => (await site.script('health-check.sh')).output.match(/^.* caddy .*$/m)[0];
+    expect(await caddy()).toMatch(/^FAILED +caddy +http:\/\/127\.0\.0\.1:18481: ./);
+
+    // Caddy is in a container here, where only the tunnel can reach it.
+    const server = createServer(async (request, response) => {
+      const { body } = await site.get(request.url, { port: 8443 });
+      response.end(request.headers.host === `${HOST}:8443` ? body : 'unknown name');
+    });
+    await new Promise((resolve) => server.listen(18481, '127.0.0.1', resolve));
+    try {
+      expect(await caddy()).toMatch(/^OK +caddy +http:\/\/127\.0\.0\.1:18481, for https:\/\/cloud\.localhost:8443$/);
+    } finally {
+      server.close();
+    }
+  });
 });

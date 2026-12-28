@@ -39,21 +39,25 @@ import app.caddy
 # Browsers connect to Caddy.
 (https-caddy) {
 	tls {$AR3MIS_TLS}
+	header {
+		Strict-Transport-Security max-age=31536000
+		# After the answer of Vercel, which has one for all subdomains as well.
+		defer
+	}
 }
 
 # Browsers connect to a tunnel such as Tailscale Funnel, which passes everything on without
 # encryption. No other computer can connect to Caddy here.
 (https-tunnel) {
 	bind 127.0.0.1
+	# Browsers apply this to a name with all its ports. Other apps behind the same tunnel have
+	# the same name, and some may only have HTTP. Vercel adds it by itself.
+	header -Strict-Transport-Security
 }
 
 {$AR3MIS_SITE_ADDRESS} {
 	import https-{$AR3MIS_HTTPS:caddy}
-
-	header {
-		Strict-Transport-Security max-age=31536000
-		-Server
-	}
+	header -Server
 
 	# Everything the API is responsible for. Its answers, errors included, are passed on
 	# as they are and never replaced by a page of the app.

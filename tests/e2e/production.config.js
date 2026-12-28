@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test';
-import { HOST, HTTPS_PORT } from './production/installation.js';
+import { HOST, PORTS } from './production/installation.js';
 
 /** Tests of what is installed on the Raspberry Pi. See production/installation.js. */
 export default defineConfig({
@@ -21,7 +21,9 @@ export default defineConfig({
     actionTimeout: 15_000,
     launchOptions: {
       args: [
-        `--host-resolver-rules=MAP ${HOST}:443 127.0.0.1:${HTTPS_PORT}`,
+        `--host-resolver-rules=${Object.entries(PORTS)
+          .map(([port, here]) => `MAP ${HOST}:${port} 127.0.0.1:${here}`)
+          .join(', ')}`,
       ],
       env: { ...process.env, LC_ALL: 'C.UTF-8' },
     },

@@ -54,6 +54,11 @@ async function answer(request) {
 
 createServer(async (request, response) => {
   const { status, headers: own = {}, text, content = text, type = 'text/plain' } = await answer(request);
-  response.writeHead(status, { ...own, 'content-type': type, server: 'Vercel' });
+  response.writeHead(status, {
+    ...own,
+    'content-type': type,
+    server: 'Vercel',
+    'strict-transport-security': 'max-age=63072000; includeSubDomains; preload',
+  });
   response.end(request.method === 'HEAD' ? undefined : content);
 }).listen(Number(port));
