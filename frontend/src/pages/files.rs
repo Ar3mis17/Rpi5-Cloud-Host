@@ -1,7 +1,7 @@
 use leptos::{ev, prelude::*};
 use leptos_meta::Title;
 use leptos_router::{components::A, hooks::use_params_map};
-use shared::{Breadcrumb, FileEntry, FolderListing};
+use shared::{Breadcrumb, FileEntry, FolderListing, PaginatedResponse};
 
 use super::{
     current_page,
@@ -10,12 +10,12 @@ use super::{
     folder_path,
     share_dialog::ShareDialog,
     upload_list::{list_files, FileButton},
-    GoTo,
+    PageOf,
 };
 use crate::{
     api::Api,
     format,
-    ui::{Await, Empty, Glyph, Icon, IconButton, Loaded, Pager, Time, Toasts},
+    ui::{Await, Empty, Glyph, Icon, IconButton, Loaded, Time, Toasts},
     uploads::Uploads,
 };
 
@@ -199,71 +199,69 @@ fn Breadcrumbs(folder: Signal<Option<i64>>, breadcrumbs: Memo<Vec<Breadcrumb>>) 
 }
 
 #[component]
-fn Listing(listing: FolderListing, action: RwSignal<Option<Action>>) -> impl IntoView {
-    let FolderListing {
-        breadcrumbs,
-        page: listing,
-    } = listing;
-    let path = folder_path(breadcrumbs.last().map(|crumb| crumb.id));
-    if listing.items.is_empty() {
-        if listing.page > 1 {
-            // Everything on the last page was moved or deleted.
-            return view! { <GoTo path=format!("{path}?page={}", listing.total_pages.max(1))/> }
-                .into_any();
-        }
-        return view! {
-            <Empty glyph=Glyph::Folder title="Nothing here yet" text="Upload files with the button above or drop them here."/>
-        }
-        .into_any();
-    }
+fn Listing(listing: Memo<FolderListing>, action: RwSignal<Option<Action>>) -> impl IntoView {
+    let page = Memo::new(move |_| listing.with(|listing| listing.page.clone()));
+    let path = Signal::derive(move || {
+        listing.with(|listing| folder_path(listing.breadcrumbs.last().map(|crumb| crumb.id)))
+    });
     view! {
-        <table class="items">
-            <thead>
-                <tr>
-                    <th scope="col">"Name"</th>
-                    <th scope="col">"Size"</th>
-                    <th scope="col">"Changed"</th>
-                    <th scope="col">
-                        <span class="visually-hidden">"Actions"</span>
-                    </th>
-                </tr>
-            </thead>
-            <tbody>
-                {listing.items.into_iter().map(|entry| view! { <Item entry action/> }).collect_view()}
-            </tbody>
-        </table>
-        <Pager
+        <PageOf
+            page
             path
-            page=listing.page
-            total_pages=listing.total_pages
-            summary=format::count(listing.total, "item", "items")
-        />
+            fallback=|| {
+                view! {
+                    <Empty
+                        glyph=Glyph::Folder
+                        title="Nothing here yet"
+                        text="Upload files with the button above or drop them here."
+                    />
+                }
+            }
+        >
+            <table class="items">
+                <thead>
+                    <tr>
+                        <th scope="col">"Name"</th>
+                        <th scope="col">"Size"</th>
+                        <th scope="col">"Changed"</th>
+                        <th scope="col">
+                            <span class="visually-hidden">"Actions"</span>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <For each=move || page.with(|page| page.items.clone()) key=|entry| entry.id let:entry>
+                        <Item entry page action/>
+                    </For>
+                </tbody>
+            </table>
+        </PageOf>
     }
-    .into_any()
 }
 
+/// The row stays when its item is renamed or shared, so the focus is still there when the
+/// dialog closes.
 #[component]
-fn Item(entry: FileEntry, action: RwSignal<Option<Action>>) -> impl IntoView {
+fn Item(
+    entry: FileEntry,
+    /// Where to look for changes of it.
+    page: Memo<PaginatedResponse<FileEntry>>,
+    action: RwSignal<Option<Action>>,
+) -> impl IntoView {
     let api = expect_context::<Api>();
     let toasts = expect_context::<Toasts>();
-    let FileEntry {
-        id,
-        name,
-        is_folder,
-        size_bytes,
-        updated_at,
-        active_share_count,
-        ..
-    } = entry.clone();
-    let entry = StoredValue::new(entry);
-    let label = {
-        let name = name.clone();
-        move |action: &str| format!("{action} {name}")
-    };
+    let FileEntry { id, is_folder, .. } = entry;
+    let entry = Memo::new(move |last: Option<&FileEntry>| {
+        page.with(|page| page.items.iter().find(|item| item.id == id).cloned())
+            // Not there any more, so this row is about to disappear.
+            .or_else(|| last.cloned())
+            .unwrap_or_else(|| entry.clone())
+    });
+    let name = move || entry.with(|entry| entry.name.clone());
+    let label = move |action: &'static str| Signal::derive(move || format!("{action} {}", name()));
     let choose =
-        move |next: fn(FileEntry) -> Action| move || action.set(Some(next(entry.get_value())));
+        move |next: fn(FileEntry) -> Action| move || action.set(Some(next(entry.get_untracked())));
     let download = move || toasts.watch(api.download_file(id));
-    let title = name.clone();
     view! {
         <tr>
             <td class="name">
@@ -272,18 +270,20 @@ fn Item(entry: FileEntry, action: RwSignal<Option<Action>>) -> impl IntoView {
                     view! { <A href=folder_path(Some(id))>{name}</A> }.into_any()
                 } else {
                     view! {
-                        <button type="button" class="link" title=title on:click=move |_| download()>
+                        <button type="button" class="link" title=name on:click=move |_| download()>
                             {name}
                         </button>
                     }
                         .into_any()
                 }}
-                {(active_share_count > 0).then(|| view! { <span class="badge">"Shared"</span> })}
+                {move || {
+                    entry
+                        .with(|entry| entry.active_share_count > 0)
+                        .then(|| view! { <span class="badge">"Shared"</span> })
+                }}
             </td>
-            <td class="size">{(!is_folder).then(|| format::size(size_bytes))}</td>
-            <td class="changed">
-                <Time at=updated_at/>
-            </td>
+            <td class="size">{move || (!is_folder).then(|| format::size(entry.with(|entry| entry.size_bytes)))}</td>
+            <td class="changed">{move || view! { <Time at=entry.with(|entry| entry.updated_at)/> }}</td>
             <td class="controls">
                 {(!is_folder)
                     .then(|| {

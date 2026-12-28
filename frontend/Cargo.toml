@@ -48,6 +48,7 @@ features = [
     "File",
     "FileList",
     "FileSystemEntry",
+    "FocusOptions",
     "HtmlAnchorElement",
     "HtmlDialogElement",
     "HtmlElement",

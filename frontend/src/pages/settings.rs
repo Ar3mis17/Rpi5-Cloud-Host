@@ -160,7 +160,9 @@ fn Sessions() -> impl IntoView {
             <h2 id="sessions-title">"Where you are signed in"</h2>
             <Await data=sessions let:sessions>
                 <ul>
-                    {sessions.into_iter().map(|session| view! { <SessionItem session end/> }).collect_view()}
+                    <For each=move || sessions.get() key=SessionResponse::clone let:session>
+                        <SessionItem session end/>
+                    </For>
                 </ul>
             </Await>
             <Show when=has_others>

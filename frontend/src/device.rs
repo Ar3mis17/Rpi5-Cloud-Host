@@ -1,10 +1,10 @@
 //! What the app asks of the browser besides showing a page.
 
 use js_sys::{Reflect, Uint8Array};
-use leptos::prelude::{document, window};
+use leptos::prelude::{document, request_animation_frame, window};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{Blob, HtmlAnchorElement, HtmlElement};
+use web_sys::{Blob, FocusOptions, HtmlAnchorElement, HtmlElement};
 
 pub fn remove_boot_message() {
     if let Some(element) = document().get_element_by_id("boot") {
@@ -39,6 +39,23 @@ pub fn focus(selector: &str) {
     if let Some(element) = element.and_then(|element| element.dyn_into::<HtmlElement>().ok()) {
         let _ = element.focus();
     }
+}
+
+/// Runs something that changes the page. An element loses the focus if it is only moved, for
+/// example because its list has got longer, and has it again afterwards.
+pub fn keep_focus(change: impl FnOnce()) {
+    let focused = document()
+        .active_element()
+        .and_then(|element| element.dyn_into::<HtmlElement>().ok());
+    change();
+    // Leptos updates the page after this function, and before the browser shows it.
+    request_animation_frame(move || {
+        if let Some(element) = focused.filter(|element| element.is_connected() && !has_focus()) {
+            let options = FocusOptions::new();
+            options.set_prevent_scroll(true);
+            let _ = element.focus_with_options(&options);
+        }
+    });
 }
 
 /// Has the browser save what the server answers under this address. The server marks its

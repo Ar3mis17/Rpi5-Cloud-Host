@@ -1,12 +1,12 @@
 use leptos::prelude::*;
 use leptos_meta::Title;
-use shared::{PaginatedResponse, TrashEntry};
+use shared::TrashEntry;
 
-use super::{current_page, dashboard::StorageChanges, GoTo};
+use super::{current_page, dashboard::StorageChanges, PageOf};
 use crate::{
     api::Api,
     format,
-    ui::{Await, Confirm, Empty, Glyph, Icon, IconButton, Loaded, Pager, Time, Toasts},
+    ui::{Await, Confirm, Empty, Glyph, Icon, IconButton, Loaded, Time, Toasts},
 };
 
 const PAGE_SIZE: i64 = 50;
@@ -52,8 +52,22 @@ pub fn TrashPage() -> impl IntoView {
             </Show>
         </div>
         <p class="muted">{explanation}</p>
-        <Await data=trash let:trash>
-            <TrashList trash action/>
+        <Await data=trash let:page>
+            <PageOf
+                page
+                path="/dashboard/trash"
+                fallback=|| {
+                    view! {
+                        <Empty glyph=Glyph::Trash title="The trash is empty" text="Deleted files and folders appear here."/>
+                    }
+                }
+            >
+                <ul class="card">
+                    <For each=move || page.with(|page| page.items.clone()) key=TrashEntry::clone let:item>
+                        <TrashItem item action/>
+                    </For>
+                </ul>
+            </PageOf>
         </Await>
         {move || {
             let on_closed = move || action.set(None);
@@ -95,32 +109,6 @@ pub fn TrashPage() -> impl IntoView {
                 })
         }}
     }
-}
-
-#[component]
-fn TrashList(
-    trash: PaginatedResponse<TrashEntry>,
-    action: RwSignal<Option<Action>>,
-) -> impl IntoView {
-    if trash.items.is_empty() {
-        if trash.page > 1 {
-            return view! { <GoTo path=format!("/dashboard/trash?page={}", trash.total_pages.max(1))/> }.into_any();
-        }
-        return view! { <Empty glyph=Glyph::Trash title="The trash is empty" text="Deleted files and folders appear here."/> }
-            .into_any();
-    }
-    view! {
-        <ul class="card">
-            {trash.items.into_iter().map(|item| view! { <TrashItem item action/> }).collect_view()}
-        </ul>
-        <Pager
-            path="/dashboard/trash"
-            page=trash.page
-            total_pages=trash.total_pages
-            summary=format::count(trash.total, "item", "items")
-        />
-    }
-    .into_any()
 }
 
 #[component]

@@ -137,7 +137,7 @@ impl<T: Clone + Send + Sync + 'static> Loaded<T> {
                 match result {
                     Ok(value) => {
                         this.error.set(None);
-                        this.value.set(Some(value));
+                        device::keep_focus(|| this.value.set(Some(value)));
                     }
                     Err(error) => {
                         this.value.set(None);
@@ -171,17 +171,32 @@ impl<T: Clone + Send + Sync + 'static> Loaded<T> {
 }
 
 /// Shows loaded data, or that it is on its way, or why it is not there.
+///
+/// `children` runs once and gets a signal. What it puts on the page stays there when the data
+/// is loaded again, and with it the focus. Lists in it need `For`: Leptos updates others by
+/// position, so the button that deletes one file could turn into the one for another file.
 #[component]
 pub fn Await<T, F, V>(data: Loaded<T>, children: F) -> impl IntoView
 where
-    T: Clone + Send + Sync + 'static,
-    F: Fn(T) -> V + Send + Sync + 'static,
+    T: Clone + PartialEq + Send + Sync + 'static,
+    F: Fn(Memo<T>) -> V + Send + Sync + 'static,
     V: IntoView + 'static,
 {
-    move || match (data.get(), data.error()) {
-        (Some(value), _) => children(value).into_any(),
-        (None, Some(error)) => view! { <Problem error on_retry=move || data.reload()/> }.into_any(),
-        (None, None) => view! { <Loading/> }.into_any(),
+    let is_there = Memo::new(move |_| data.with(|value| value.is_some()));
+    move || match (is_there.get(), untrack(|| data.get())) {
+        (true, Some(first)) => {
+            // Keeps the last value for the moment between losing it and removing the children.
+            let latest = Memo::new(move |last: Option<&T>| {
+                data.get()
+                    .or_else(|| last.cloned())
+                    .unwrap_or_else(|| first.clone())
+            });
+            children(latest).into_any()
+        }
+        _ => match data.error() {
+            Some(error) => view! { <Problem error on_retry=move || data.reload()/> }.into_any(),
+            None => view! { <Loading/> }.into_any(),
+        },
     }
 }
 

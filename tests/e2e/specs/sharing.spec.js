@@ -152,6 +152,20 @@ test('until the file is deleted', async ({ visitor }) => {
   await expect(guest.page.getByText('no longer shared')).toBeVisible();
 });
 
+test('pressing a key twice does not end two shares', async ({ visitor }) => {
+  const ada = await visitor('ada');
+  await prepare(ada, file('a.txt', 1));
+  const endings = ada.dialog.getByRole('button', { name: 'End access for Anyone with the link' });
+  await ada.dialog.getByLabel('Anyone with the link').check();
+  for (const count of [1, 2]) {
+    await ada.button('Share').click();
+    await expect(endings).toHaveCount(count);
+  }
+  await endings.first().press('Enter');
+  await expect(endings).toHaveCount(1);
+  await expect(endings).not.toBeFocused();
+});
+
 test('the link can be copied', async ({ browserName, visitor }) => {
   const ada = await visitor('ada');
   const chromium = browserName === 'chromium';

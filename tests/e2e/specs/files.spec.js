@@ -246,6 +246,29 @@ test('the keyboard is enough', async ({ visitor }) => {
   await expect(ada.button('New folder')).toBeFocused();
 });
 
+test('a button always belongs to the same file', async ({ visitor }) => {
+  const ada = await visitor('ada');
+  await ada.register();
+  await ada.upload(file('m.txt', 10));
+  await ada.button('Delete m.txt').focus();
+  // An upload that finishes puts another file above it, and then even more appears there.
+  await ada.upload(file('a.txt', 10));
+  await expect(ada.button('Delete m.txt')).toBeFocused();
+  for (const name of ['One', 'Two']) await ada.api('POST', '/files/folder', { name });
+  await ada.upload(file('b.txt', 10));
+  await expect(ada.rows).toHaveCount(5);
+  await expect(ada.button('Delete m.txt')).toBeFocused();
+
+  const { keyboard } = ada.page;
+  await ada.button('Rename m.txt').focus();
+  await keyboard.press('Enter');
+  await expect(ada.field('New name')).toBeFocused();
+  await ada.field('New name').fill('n.txt');
+  await keyboard.press('Enter');
+  await expect(ada.row('n.txt')).toBeVisible();
+  await expect(ada.button('Rename n.txt')).toBeFocused();
+});
+
 test('long names do not break the page', async ({ visitor }) => {
   const ada = await visitor('ada');
   await ada.register();

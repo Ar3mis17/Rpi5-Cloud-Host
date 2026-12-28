@@ -172,7 +172,7 @@ fn MoveForm(entry: FileEntry) -> impl IntoView {
         <form novalidate on:submit=submit>
             <FormError form/>
             <Await data=folders let:listing>
-                <FolderChoices listing moved=id open=Callback::new(open) page/>
+                {move || view! { <FolderChoices listing=listing.get() moved=id open=Callback::new(open) page/> }}
             </Await>
             <footer>
                 <CancelButton/>

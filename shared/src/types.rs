@@ -248,7 +248,7 @@ impl Validate for ResetPasswordRequest {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SessionResponse {
     pub id: i64,
     pub device_name: Option<String>,
@@ -263,7 +263,7 @@ pub struct SessionResponse {
 // Files and folders
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FileEntry {
     pub id: i64,
     /// `None` at the top level.
@@ -340,7 +340,7 @@ impl Validate for UpdateFileRequest {
 
 /// An item the user deleted. Its content is listed once, under the item that was
 /// deleted, and counts towards the quota until it is removed for good.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TrashEntry {
     #[serde(flatten)]
     pub entry: FileEntry,
@@ -495,7 +495,7 @@ pub fn chunk_range(
 // Sharing
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ShareAccess {
     /// Anyone who has the link can download, without an account.
@@ -505,7 +505,7 @@ pub enum ShareAccess {
 }
 
 /// Sharing is read-only. Any other value is refused when the request is parsed.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SharePermission {
     #[default]
@@ -546,7 +546,7 @@ impl Validate for CreateShareRequest {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ShareResponse {
     pub id: i64,
     pub file_id: i64,
@@ -562,7 +562,7 @@ pub struct ShareResponse {
 }
 
 /// A file somebody else shared with the signed-in user.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ReceivedShareResponse {
     pub share_token: String,
     pub file_name: String,

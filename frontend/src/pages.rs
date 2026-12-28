@@ -22,11 +22,13 @@ use leptos_router::{
     hooks::{use_location, use_query_map},
     NavigateOptions,
 };
+use shared::PaginatedResponse;
 
 use crate::{
     api::Api,
+    format,
     session::SessionState,
-    ui::{Glyph, Icon, Loading, Problem},
+    ui::{Glyph, Icon, Loading, Pager, Problem},
 };
 
 /// Frame of the pages that can be used without being signed in.
@@ -75,6 +77,54 @@ where
 #[component]
 pub fn GoTo(#[prop(into)] path: String) -> impl IntoView {
     view! { <Redirect path options=NavigateOptions { replace: true, ..Default::default() }/> }
+}
+
+/// One page of a long list with links to the others, or `fallback` if there is nothing.
+#[component]
+fn PageOf<T>(
+    page: Memo<PaginatedResponse<T>>,
+    /// The address of the first page.
+    #[prop(into)]
+    path: Signal<String>,
+    #[prop(into)] fallback: ViewFn,
+    children: ChildrenFn,
+) -> impl IntoView
+where
+    T: Clone + PartialEq + Send + Sync + 'static,
+{
+    #[derive(Clone, Copy, PartialEq)]
+    enum Content {
+        Items,
+        Nothing,
+        /// Everything on the last page was moved or deleted. This is the last one now.
+        TooFar(i64),
+    }
+    let content = Memo::new(move |_| {
+        page.with(|page| match page.items.is_empty() {
+            false => Content::Items,
+            true if page.page > 1 => Content::TooFar(page.total_pages.max(1)),
+            true => Content::Nothing,
+        })
+    });
+    let pager = move || {
+        page.with(|page| {
+            view! {
+                <Pager
+                    path=path.get()
+                    page=page.page
+                    total_pages=page.total_pages
+                    summary=format::count(page.total, "item", "items")
+                />
+            }
+        })
+    };
+    move || match content.get() {
+        Content::Items => view! { {children()} {pager} }.into_any(),
+        Content::Nothing => fallback.run().into_any(),
+        Content::TooFar(last) => {
+            view! { <GoTo path=format!("{}?page={last}", path.get_untracked())/> }.into_any()
+        }
+    }
 }
 
 /// The page of a long list that the address asks for.

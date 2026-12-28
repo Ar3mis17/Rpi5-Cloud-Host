@@ -31,19 +31,18 @@ pub fn ShareDialog(entry: FileEntry, #[prop(into)] on_closed: Callback<()>) -> i
             <section class="existing-shares">
                 <h3>"Who has access"</h3>
                 <Await data=shares let:shares>
-                    {if shares.is_empty() {
-                        view! { <p class="muted">"Only you."</p> }.into_any()
-                    } else {
-                        view! {
-                            <ul>
-                                {shares
-                                    .into_iter()
-                                    .map(|share| view! { <li><ShareItem share on_revoked=changed/></li> })
-                                    .collect_view()}
-                            </ul>
-                        }
-                            .into_any()
-                    }}
+                    <Show
+                        when=move || !shares.with(Vec::is_empty)
+                        fallback=|| view! { <p class="muted">"Only you."</p> }
+                    >
+                        <ul>
+                            <For each=move || shares.get() key=ShareResponse::clone let:share>
+                                <li>
+                                    <ShareItem share on_revoked=changed/>
+                                </li>
+                            </For>
+                        </ul>
+                    </Show>
                 </Await>
             </section>
         </Dialog>
