@@ -225,3 +225,47 @@ test('the app can also come from this computer', async ({ visitor }) => {
   const grace = await known(visitor, 'grace');
   await grace.signIn();
 });
+
+test('a tunnel can take care of HTTPS', async ({ visitor }) => {
+  const neighbour = 'http://:80 {\n\trespond "the page of Pi-hole"\n}\n';
+  await site.startCaddy(
+    { AR3MIS_HTTPS: 'tunnel', AR3MIS_SITE_ADDRESS: 'http://:8090' },
+    { 'pihole.caddy': neighbour },
+  );
+  // Other websites are only there for the own network, and Caddy only for the tunnel.
+  expect((await site.direct('/admin')).output).toBe('the page of Pi-hole');
+  expect((await site.get('/admin')).body).toContain('<!DOCTYPE html>');
+  expect((await site.direct(':8090/health')).code).not.toBe(0);
+
+  const kim = await known(visitor, 'ada');
+  await kim.signIn();
+  for (const cookie of await kim.page.context().cookies()) {
+    expect(cookie).toMatchObject({ secure: true, httpOnly: true, sameSite: 'Strict' });
+  }
+  const sent = file('through the tunnel.bin', CHUNK + 11);
+  await kim.upload(sent);
+  const saved = await kim.download(kim.button(`Download ${sent.name}`));
+  expect(sha256(saved.content)).toBe(sha256(sent.buffer));
+
+  // Somebody who guesses passwords only locks out the own address, whatever they claim it is.
+  const guess = (from, claimed) =>
+    site.get('/api/v1/auth/login', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-test-visitor': from,
+        'x-forwarded-for': claimed,
+      },
+      body: JSON.stringify({ email: 'ada@example.test', password: 'wrong' }),
+    });
+  const answers = [];
+  for (let i = 0; i < 11; i += 1) {
+    answers.push((await guess('198.51.100.7', `192.0.2.${i}`)).status);
+  }
+  expect(answers[0]).toBe(401);
+  expect(answers.at(-1)).toBe(429);
+  expect((await guess('198.51.100.8', '198.51.100.7')).status).toBe(401);
+
+  await site.set('AR3MIS_CADDY_ADDRESS', 'http://127.0.0.1:18481');
+  expect((await site.script('health-check.sh')).output).toMatch(/^FAILED +caddy +http:\/\/127\.0\.0\.1:18481/m);
+});

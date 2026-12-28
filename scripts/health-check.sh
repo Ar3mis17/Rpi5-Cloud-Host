@@ -43,6 +43,16 @@ check_caddy() {
 	host=${BASH_REMATCH[2]}
 	port=${BASH_REMATCH[4]:-$([[ ${BASH_REMATCH[1]} == https ]] && echo 443 || echo 80)}
 	address=$(setting AR3MIS_CADDY_ADDRESS "127.0.0.1:$port")
+	if [[ $address == http://* ]]; then
+		# Behind a tunnel, Caddy itself has no HTTPS.
+		answer=$(health --header "Host: $host" "$address/health")
+		if json_has "$answer" status healthy; then
+			report OK caddy "$address, for $url"
+		else
+			report FAILED caddy "$address: $answer"
+		fi
+		return
+	fi
 	# The certificate authority of Caddy itself, if it is used.
 	authority=$(setting AR3MIS_CADDY_CA /var/caddy/pki/authorities/local/root.crt)
 	[[ -r $authority ]] && options+=(--cacert "$authority")

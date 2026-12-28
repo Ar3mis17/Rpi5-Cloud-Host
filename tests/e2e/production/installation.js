@@ -152,9 +152,17 @@ AR3MIS_CADDY_CA=${root}/root.crt
     await succeed('docker', app, { cwd: this.app });
   }
 
-  /** Caddy with the configuration for the Raspberry Pi, and the stand-in for Vercel. */
-  async startCaddy(settings = {}) {
-    await succeed('docker', ['rm', '--force', `${this.name}-vercel`, `${this.name}-caddy`]);
+  /**
+   * Caddy with the configuration for the Raspberry Pi, and the stand-in for Vercel. `sites` are
+   * other websites on the same computer, by the name of their file.
+   */
+  async startCaddy(settings = {}, sites = {}) {
+    await this.removeWebServers();
+    await rm(`${this.root}/sites`, { recursive: true, force: true });
+    await mkdir(`${this.root}/sites`);
+    for (const [name, content] of Object.entries(sites)) {
+      await writeFile(`${this.root}/sites/${name}`, content);
+    }
     const values = {
       AR3MIS_SITE_ADDRESS: `https://${HOST}`,
       AR3MIS_TLS: 'internal',
@@ -168,7 +176,9 @@ AR3MIS_CADDY_CA=${root}/root.crt
       ...['run', '--detach', '--name', `${this.name}-caddy`, '--env-file', file],
       ...['--network', `${this.name}_ar3mis-cloud-internal`],
       ...['--publish', `127.0.0.1:${HTTPS_PORT}:443`, '--publish', '127.0.0.1:18480:80'],
-      ...['--volume', `${this.app}/caddy/config:/etc/caddy:ro`],
+      ...['--volume', `${this.app}/caddy/config/Caddyfile:/etc/caddy/Caddyfile:ro`],
+      ...['--volume', `${this.app}/caddy/config/app.caddy:/etc/caddy/app.caddy:ro`],
+      ...['--volume', `${this.root}/sites:/etc/caddy/sites:ro`],
       ...['--volume', `${APP}:/var/www/ar3mis-cloud:ro`],
       ...['--tmpfs', '/var/caddy', '--tmpfs', '/var/log/caddy'],
       CADDY_IMAGE,
@@ -180,7 +190,9 @@ AR3MIS_CADDY_CA=${root}/root.crt
       ...['--volume', `${this.app}/frontend/vercel.json:/vercel.json:ro`],
       ...[NODE_IMAGE, 'node', `${TESTS}/production/vercel.js`, '/vercel.json', '/app', '3000'],
     ]);
+    if (settings.AR3MIS_HTTPS === 'tunnel') await this.startTunnel();
     const isReady = async () => {
+      if (settings.AR3MIS_HTTPS === 'tunnel') return (await this.get('/')).status === 200;
       const authority = '/var/caddy/pki/authorities/local/root.crt';
       const { code, output } = await run('docker', ['exec', `${this.name}-caddy`, 'cat', authority]);
       if (code !== 0) return false;
@@ -196,6 +208,34 @@ AR3MIS_CADDY_CA=${root}/root.crt
     }
   }
 
+  async startTunnel() {
+    const [certificate, key] = [`${this.root}/root.crt`, `${this.root}/tunnel.key`];
+    await succeed('openssl', [
+      ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', `/CN=${HOST}`],
+      ...['-addext', `subjectAltName=DNS:${HOST}`, '-keyout', key, '-out', certificate],
+    ]);
+    await chmod(key, 0o644);
+    await succeed('docker', [
+      ...['run', '--detach', '--name', `${this.name}-tunnel`],
+      ...['--network', `container:${this.name}-caddy`],
+      ...['--volume', `${REPOSITORY}/tests/e2e:${TESTS}:ro`, '--volume', `${this.root}:/tunnel:ro`],
+      ...[NODE_IMAGE, 'node', `${TESTS}/production/tunnel.js`],
+      ...['/tunnel/root.crt', '/tunnel/tunnel.key', '443', '8090'],
+    ]);
+  }
+
+  removeWebServers() {
+    const names = ['tunnel', 'vercel', 'caddy'].map((part) => `${this.name}-${part}`);
+    return succeed('docker', ['rm', '--force', ...names]);
+  }
+
+  /** What another container in the same network gets from Caddy, without the tunnel. */
+  direct(address) {
+    const command = ['wget', '-q', '-T', '3', '-O', '-', `http://${this.name}-caddy${address}`];
+    const network = `${this.name}_ar3mis-cloud-internal`;
+    return run('docker', ['run', '--rm', '--network', network, CADDY_IMAGE, ...command]);
+  }
+
   async logs(part) {
     return (await run('docker', ['logs', `${this.name}-${part}`])).output;
   }
@@ -205,7 +245,7 @@ AR3MIS_CADDY_CA=${root}/root.crt
   }
 
   /** A request through Caddy, with a certificate that has to be valid. */
-  async get(address, { scheme = 'https', method = 'GET', headers = {} } = {}) {
+  async get(address, { scheme = 'https', method = 'GET', headers = {}, body } = {}) {
     const port = scheme === 'https' ? HTTPS_PORT : 18480;
     const { output } = await run('curl', [
       ...['--silent', '--show-error', '--include', '--max-time', '15', '--http1.1'],
@@ -213,9 +253,10 @@ AR3MIS_CADDY_CA=${root}/root.crt
       ...(method === 'HEAD' ? ['--head'] : ['--request', method]),
       ...['--cacert', `${this.root}/root.crt`, '--connect-to', `::127.0.0.1:${port}`],
       ...Object.entries(headers).flatMap((header) => ['--header', header.join(': ')]),
+      ...(body === undefined ? [] : ['--data-binary', body]),
       `${scheme}://${HOST}${address}`,
     ]);
-    const [head, ...body] = output.split('\r\n\r\n');
+    const [head, ...content] = output.split('\r\n\r\n');
     const [status, ...lines] = head.split('\r\n');
     return {
       status: Number(status.split(' ')[1]),
@@ -225,7 +266,7 @@ AR3MIS_CADDY_CA=${root}/root.crt
           line.slice(line.indexOf(':') + 1).trim(),
         ]),
       ),
-      body: body.join('\r\n\r\n'),
+      body: content.join('\r\n\r\n'),
     };
   }
 
@@ -234,7 +275,7 @@ AR3MIS_CADDY_CA=${root}/root.crt
   }
 
   async removeContainers() {
-    const names = ['vercel', 'caddy', 'api', 'db'].map((part) => `${this.name}-${part}`);
+    const names = ['tunnel', 'vercel', 'caddy', 'api', 'db'].map((part) => `${this.name}-${part}`);
     await succeed('docker', ['rm', '--force', '--volumes', ...names]);
     await run('docker', ['network', 'rm', `${this.name}_ar3mis-cloud-internal`]);
   }

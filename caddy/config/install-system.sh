@@ -27,7 +27,7 @@ if [[ ! -x /usr/bin/caddy ]]; then
 	install -m 755 "$downloaded" /usr/bin/caddy
 fi
 
-install -d -m 755 "$CONFIG" /var/log/caddy
+install -d -m 755 "$CONFIG" "$CONFIG/sites" /var/log/caddy
 install -d -m 700 /var/caddy
 
 if [[ ! -e $SETTINGS ]]; then

@@ -10,6 +10,11 @@
 	persist_config off
 	# With AR3MIS_TLS=internal, this computer does not have to trust its own certificates.
 	skip_install_trust
+	# Only a tunnel on this computer may say which address a visitor has.
+	servers {
+		trusted_proxies static 127.0.0.1/32 ::1/128
+		trusted_proxies_strict
+	}
 }
 
 import app.caddy
@@ -31,8 +36,19 @@ import app.caddy
 	import app
 }
 
-{$AR3MIS_SITE_ADDRESS} {
+# Browsers connect to Caddy.
+(https-caddy) {
 	tls {$AR3MIS_TLS}
+}
+
+# Browsers connect to a tunnel such as Tailscale Funnel, which passes everything on without
+# encryption. No other computer can connect to Caddy here.
+(https-tunnel) {
+	bind 127.0.0.1
+}
+
+{$AR3MIS_SITE_ADDRESS} {
+	import https-{$AR3MIS_HTTPS:caddy}
 
 	header {
 		Strict-Transport-Security max-age=31536000
@@ -43,7 +59,10 @@ import app.caddy
 	# as they are and never replaced by a page of the app.
 	@api path /api /api/* /health
 	handle @api {
-		reverse_proxy {$AR3MIS_API_UPSTREAM:127.0.0.1:8000}
+		reverse_proxy {$AR3MIS_API_UPSTREAM:127.0.0.1:8000} {
+			# The API limits how often one address may try to sign in.
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 
 	handle {
@@ -66,3 +85,6 @@ import app.caddy
 		}
 	}
 }
+
+# Other websites on this computer, for example the one of Pi-hole. Not part of Ar3mis Cloud.
+import /etc/caddy/sites/*.caddy

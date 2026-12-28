@@ -32,6 +32,10 @@ caddy() {
 for frontend in vercel local; do
 	output=$(caddy $frontend validate --config /etc/caddy/Caddyfile) || { echo "$output" && exit 1; }
 done
+# The same with a tunnel in front of it.
+output=$(docker run --rm --volume "$PWD/caddy/config:/etc/caddy:ro" --tmpfs /var/caddy --tmpfs /var/log/caddy \
+	--env AR3MIS_HTTPS=tunnel --env AR3MIS_SITE_ADDRESS=http://:8090 --env AR3MIS_VERCEL_URL=https://app.example.com \
+	caddy:2.8.4-alpine caddy validate --config /etc/caddy/Caddyfile 2>&1) || { echo "$output" && exit 1; }
 for file in Caddyfile app.caddy; do
 	caddy vercel fmt --diff /etc/caddy/$file >/dev/null || {
 		echo "caddy/config/$file is not formatted. Run: caddy fmt --overwrite caddy/config/$file" && exit 1
