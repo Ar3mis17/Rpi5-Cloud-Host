@@ -315,7 +315,7 @@ sudo nano /etc/caddy/ar3mis.env
 ```
 
 The second one checks the configuration before it replaces anything, keeps the former files as
-`*.before-*`, and restarts Caddy:
+`*.before-*`, and restarts Caddy. If Caddy does not start, it puts the former files back:
 
 ```bash
 sudo caddy/config/install-system.sh
@@ -535,48 +535,43 @@ If a Vercel project builds this repository, it publishes the new app ten to twen
 default branch changes. The new app does not work with the old API, so do the following steps right
 after that.
 
-### 1. Keep the old version
+### 1. Build the new version next to the old one
+
+The old version keeps running. Its directory gets another name, with everything that you changed in
+there, and its image a second one:
 
 ```bash
-cd /opt/ar3mis-cloud && git status --short
-```
-
-This lists what you changed by hand. Then copy everything, including `backend/.env`, and keep the
-image:
-
-```bash
-sudo cp --archive /opt/ar3mis-cloud /opt/ar3mis-cloud.before-upgrade
+cd /opt && sudo mv ar3mis-cloud ar3mis-cloud.before-upgrade
 ```
 
 ```bash
 docker tag ar3mis-cloud-api:latest ar3mis-cloud-api:before-upgrade
 ```
 
-### 2. Build the new version while the old one is running
-
 ```bash
-git pull --ff-only
-```
-
-This downloads several hundred megabytes once, because of old build results in the history. If Git
-refuses because of a file like `frontend/vercel.json`, move that file away. You still have it in the
-copy. In `backend/.env`, keep the three lines that start with `POSTGRES_`, and add these two.
-The other old lines mean nothing any more.
-
-```text
-AR3MIS_JWT_SECRET=     the output of: openssl rand -hex 32
-AR3MIS_PUBLIC_BASE_URL=https://cloud.example.com
+sudo install -d -o "$USER" -g "$USER" /opt/ar3mis-cloud
 ```
 
 ```bash
-chmod 600 backend/.env && scripts/preflight.sh
+git clone --depth 1 https://github.com/Ar3mis17/Rpi5-Cloud-Host.git /opt/ar3mis-cloud && cd /opt/ar3mis-cloud
+```
+
+Of the old settings, only those that start with `POSTGRES_` still mean something. This takes them over
+and adds the two that are new. Replace the address with the one of your server:
+
+```bash
+(umask 077 && { grep '^POSTGRES_' ../ar3mis-cloud.before-upgrade/backend/.env; echo "AR3MIS_JWT_SECRET=$(openssl rand -hex 32)"; echo AR3MIS_PUBLIC_BASE_URL=https://cloud.example.com; } > backend/.env)
+```
+
+```bash
+scripts/preflight.sh
 ```
 
 ```bash
 docker compose build
 ```
 
-### 3. Convert the database
+### 2. Convert the database
 
 From here on, the platform is offline for some minutes.
 
@@ -611,9 +606,10 @@ docker compose up --detach --wait
 
 The conversion happens completely or not at all. The old tables stay in the database, in the
 schema `legacy_fastapi`. A database that is neither empty nor one of the known versions is left
-alone, with an explanation.
+alone, with an explanation. If the old version had no accounts, create yours now with the command from
+[Check, build and start](#3-check-build-and-start).
 
-### 4. Everything around it
+### 3. Everything around it
 
 Continue with [Put the app on Vercel](#4-put-the-app-on-vercel) and the steps after it. Two things
 that the old version may have left behind:
@@ -628,7 +624,7 @@ that the old version may have left behind:
 What was added after the upgrade is then missing.
 
 ```bash
-docker compose down
+cd /opt/ar3mis-cloud && docker compose down
 ```
 
 ```bash
@@ -649,6 +645,13 @@ docker tag ar3mis-cloud-api:before-upgrade ar3mis-cloud-api:latest
 
 ```bash
 cd /opt/ar3mis-cloud && docker compose up --detach
+```
+
+If Caddy already has the new configuration, put the former one back as well. `ls /etc/caddy` shows the
+date in its name:
+
+```bash
+sudo cp /etc/caddy/Caddyfile.before-DATE /etc/caddy/Caddyfile && sudo systemctl restart caddy-pihole
 ```
 
 ## Troubleshooting

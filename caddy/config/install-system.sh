@@ -47,23 +47,32 @@ if ! answer=$(env "${environment[@]}" /usr/bin/caddy validate --config "$SOURCE/
 fi
 
 # replace SOURCE TARGET: keeps the former file if it is different
+now=$(date +%Y%m%d%H%M%S)
 backups=()
 replace() {
 	if [[ -e $2 ]] && ! cmp --quiet "$1" "$2"; then
-		cp --archive "$2" "$2.before-$(date +%Y%m%d%H%M%S)"
-		backups+=("$2")
+		cp --archive "$2" "$2.before-$now"
+		backups+=("$2.before-$now")
 	fi
 	install -m 644 "$1" "$2"
 }
 replace "$SOURCE/app.caddy" "$CONFIG/app.caddy"
 replace "$SOURCE/Caddyfile" "$CONFIG/Caddyfile"
 replace "$SOURCE/caddy-pihole.service" "$UNIT"
-((${#backups[@]} == 0)) || echo "The former versions are next to the new ones as *.before-*: ${backups[*]}"
 
 systemctl daemon-reload
 systemctl enable --quiet caddy-pihole
 if ! systemctl restart caddy-pihole; then
-	journalctl --unit caddy-pihole --lines 20 --no-pager >&2 || true
-	die "Caddy does not start with the new configuration, see above"
+	journalctl --unit caddy-pihole --lines 20 --no-pager | grep -v '"level":"info"' >&2 || true
+	# For example because another program uses the port, which nobody can see in the files.
+	((${#backups[@]} > 0)) || die "Caddy does not start, see above"
+	for backup in "${backups[@]}"; do
+		mv "$backup" "${backup%".before-$now"}"
+	done
+	systemctl daemon-reload
+	systemctl reset-failed caddy-pihole || true
+	systemctl restart caddy-pihole || die "Caddy does not start, see above, and neither with the former configuration"
+	die "Caddy does not start with the new configuration, see above. It is running with the former one again."
 fi
+((${#backups[@]} == 0)) || printf 'The former version is still there: %s\n' "${backups[@]}"
 echo "Caddy is running. Check the whole way to the API with: sudo $(realpath "$SOURCE/../../scripts/health-check.sh")"

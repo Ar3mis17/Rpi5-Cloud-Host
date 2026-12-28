@@ -195,6 +195,41 @@ async fn a_fastapi_database_without_alembic_is_converted_as_well() {
     );
 }
 
+/// Nobody could create an account with the last state of the former version.
+#[tokio::test]
+async fn an_empty_fastapi_database_becomes_like_a_new_one() {
+    let mut site = Site::prepared(&[]).await;
+    site.sql(DUMP).await;
+    site.sql(
+        "DROP TABLE alembic_version;
+         TRUNCATE users, user_storage, files, shares, sessions, activity_logs RESTART IDENTITY",
+    )
+    .await;
+    let (success, report) = site.run(&["upgrade-legacy", "--apply"]);
+    assert!(
+        success
+            && report.contains("Accounts: 0. Folders: 0. Files: 0,")
+            && report.contains("The database was converted."),
+        "{report}"
+    );
+    let (success, output) = site.run_with_input(
+        &[
+            "create-user",
+            "--username",
+            "ada",
+            "--email",
+            "ada@example.com",
+        ],
+        &format!("{PASSWORD}\n"),
+    );
+    assert!(success, "{output}");
+    site.start();
+    let ada = site.visitor();
+    ada.sign_in("ada", PASSWORD).await.done();
+    let file = ada.upload("first.txt", None, b"first").await;
+    assert_eq!(ada.download(file.id).await.done().body, b"first");
+}
+
 #[tokio::test]
 async fn a_conversion_that_cannot_be_right_is_refused() {
     let mut site = fastapi_site().await;
