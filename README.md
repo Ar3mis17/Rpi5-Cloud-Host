@@ -260,8 +260,9 @@ Skip this if the app should come from the Raspberry Pi, see below.
 
 In the settings of the Vercel project, under *Build and Deployment*, set **Root Directory** to
 `frontend` and leave **Include files outside the root directory** switched on. Everything else is in
-`frontend/vercel.json`. No environment variables are needed. The first build takes about twelve
-minutes, because it compiles the tools that the project needs. Later ones take a few minutes.
+`frontend/vercel.json`. No environment variables are needed. A build takes ten to twenty minutes,
+because it compiles two tools that the project needs. It takes only a few if Vercel still has them
+from an earlier build.
 
 The Raspberry Pi has to be able to read the app without signing in to Vercel:
 
@@ -458,8 +459,9 @@ Accounts, passwords, folders, files and read-only shares are kept. Files stay wh
 not changed. Shares that allowed more than reading end, and are listed. Everybody has to sign in
 again.
 
-If a Vercel project builds this repository, it publishes the new app as soon as the default branch
-changes. The new app does not work with the old API, so do the following steps right after that.
+If a Vercel project builds this repository, it publishes the new app ten to twenty minutes after the
+default branch changes. The new app does not work with the old API, so do the following steps right
+after that.
 
 ### 1. Keep the old version
 

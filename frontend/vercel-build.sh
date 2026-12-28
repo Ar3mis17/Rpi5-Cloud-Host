@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The build command for Vercel, see vercel.json. Vercel's computers have no Rust, so this
-# installs it, together with the versions of the tools that the project needs. The first
-# build compiles these tools and takes several minutes. After that they are in
-# node_modules/.cache, because Vercel keeps every directory named node_modules.
+# The build command for Vercel, see vercel.json. It installs the versions of Rust and of the
+# tools that the project needs. Compiling the tools takes most of the time. After that they are
+# in node_modules/.cache, because Vercel keeps every directory named node_modules. It does not
+# always find them again, and then they are compiled once more.
 #
 # On your own computer, use "trunk build --release" instead, see the README.
 set -euo pipefail
@@ -21,7 +21,10 @@ export PATH=$tools/bin:$CARGO_HOME/bin:$PATH CARGO_NET_RETRY=5
 curl --proto '=https' --tlsv1.2 --silent --show-error --fail --retry 5 --output "$work/rustup-init" \
 	"https://static.rust-lang.org/rustup/dist/$(uname -m)-unknown-linux-gnu/rustup-init"
 chmod +x "$work/rustup-init"
-"$work/rustup-init" -y --quiet --no-modify-path --profile minimal --default-toolchain none
+# Vercel's computers have another version of Rust, and HOME is not the home directory of the
+# user. The installer reports both as errors, although they do not matter here.
+RUSTUP_INIT_SKIP_PATH_CHECK=yes RUSTUP_INIT_SKIP_SUDO_CHECK=yes \
+	"$work/rustup-init" -y --quiet --no-modify-path --profile minimal --default-toolchain none > /dev/null
 # The version in rust-toolchain.toml.
 rustup toolchain install
 
