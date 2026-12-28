@@ -9,12 +9,17 @@ docker run --rm --volume "$PWD:/mnt:ro" koalaman/shellcheck:v0.10.0 --external-s
 	--source-path=scripts scripts/*.sh caddy/config/*.sh frontend/*.sh
 
 echo "Compose files"
+# compose.yaml needs backend/.env, which only an installation has. An empty one in another
+# directory takes its place, so that this works without one and never reads the real one.
+project=$(mktemp -d)
+trap 'rm -rf "$project"' EXIT
+mkdir "$project/backend" && touch "$project/backend/.env"
 check_compose() {
-	docker compose --env-file /dev/null "$@" config --quiet --no-env-resolution
+	docker compose --project-directory "$project" --env-file /dev/null "${@/#/--file=}" config --quiet
 }
-check_compose
-check_compose --file compose.local.yaml
-check_compose --file compose.yaml --file scripts/restore.compose.yaml
+check_compose compose.yaml
+check_compose compose.local.yaml
+check_compose compose.yaml scripts/restore.compose.yaml
 
 echo "Caddy"
 # The version on the Raspberry Pi, with the app from Vercel and with the one from its own disk.
