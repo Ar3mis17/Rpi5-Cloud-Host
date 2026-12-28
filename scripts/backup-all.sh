@@ -1,31 +1,17 @@
-#!/bin/bash
-# Master Backup Script - Runs all backup scripts
-
+#!/usr/bin/env bash
+# A complete backup. ar3mis-backup.timer runs it every night, by hand it is:
+#   sudo scripts/backup-all.sh
 set -euo pipefail
+. "$(dirname "$0")/common.sh"
 
-LOG_FILE="/mnt/cloud/backups/backup-all.log"
-TIMESTAMP=$(date +'%Y-%m-%d %H:%M:%S')
+require_backup_dir
+exec 9>"$BACKUP_DIR/.lock"
+flock --nonblock 9 || die "another backup is still running"
 
-{
-    echo "========================================"
-    echo "Ar3mis Cloud - Full Backup Started: ${TIMESTAMP}"
-    echo "========================================"
-
-    # Run PostgreSQL backup
-    echo ""
-    echo "[1/2] PostgreSQL Backup"
-    /opt/ar3mis-cloud/scripts/backup-postgres.sh
-
-    # Run file storage backup
-    echo ""
-    echo "[2/2] File Storage Backup"
-    /opt/ar3mis-cloud/scripts/backup-files.sh
-
-    echo ""
-    echo "========================================"
-    echo "Full Backup Completed: $(date +'%Y-%m-%d %H:%M:%S')"
-    echo "========================================"
-} >> "${LOG_FILE}" 2>&1
-
-# Also output to stdout
-cat "${LOG_FILE}" | tail -20
+# The database first: a file that is added in the meantime is only one too many, while the
+# other way round the database would list a file that is not in the backup.
+status=0
+"$APP_DIR/scripts/backup-postgres.sh" || status=1
+"$APP_DIR/scripts/backup-files.sh" || status=1
+((status == 0)) && echo "The backup is complete." || echo "The backup FAILED." >&2
+exit $status

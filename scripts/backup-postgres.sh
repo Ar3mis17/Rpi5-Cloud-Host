@@ -1,66 +1,27 @@
-#!/bin/bash
-# PostgreSQL Logical Backup Script for Ar3mis Cloud
-# Run via cron or systemd timer
-
+#!/usr/bin/env bash
+# Writes a compressed dump of the database to postgres/ in the backup directory. The server
+# can stay in use. Dumps are kept for AR3MIS_BACKUP_DB_DAYS days, 30 unless set.
 set -euo pipefail
+. "$(dirname "$0")/common.sh"
 
-# Configuration
-BACKUP_DIR="/mnt/cloud/backups/postgres"
-RETENTION_DAYS=30
-DB_NAME="ar3mis_cloud"
-DB_USER="ar3mis_app"
-DB_HOST="localhost"
-DB_PORT="5432"
-TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-BACKUP_FILE="${BACKUP_DIR}/ar3mis_cloud_${TIMESTAMP}.sql.gz"
-LATEST_LINK="${BACKUP_DIR}/latest.sql.gz"
+require_backup_dir
+umask 077
+directory=$BACKUP_DIR/postgres
+dump=$directory/ar3mis_cloud_$(date +%Y%m%d_%H%M%S).sql.gz
+mkdir -p "$directory"
+trap 'rm -f "$dump.partial"' EXIT
 
-# Load database password from .env
-if [ -f /opt/ar3mis-cloud/backend/.env ]; then
-    export $(grep -v '^#' /opt/ar3mis-cloud/backend/.env | xargs)
-fi
+# The container knows the names itself, so no password has to be read here.
+# shellcheck disable=SC2016
+docker exec "$DB_CONTAINER" sh -c 'exec pg_dump --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" \
+	--clean --if-exists --no-owner --no-privileges' | gzip >"$dump.partial"
+# This line is only there if nothing is missing.
+gzip --decompress --stdout "$dump.partial" | tail -n 10 | grep -q 'PostgreSQL database dump complete' ||
+	die "the dump is incomplete"
 
-# Create backup directory
-mkdir -p "${BACKUP_DIR}"
+sync "$dump.partial"
+mv "$dump.partial" "$dump"
+ln -sfn "$(basename "$dump")" "$directory/latest.sql.gz"
+echo "Database: $dump ($(du -h "$dump" | cut -f1))"
 
-echo "Starting PostgreSQL backup at $(date)"
-
-# Perform logical backup with pg_dump via Docker
-docker exec ar3mis-cloud-db pg_dump \
-    -U "${DB_USER}" \
-    -d "${DB_NAME}" \
-    --no-owner \
-    --no-privileges \
-    --clean \
-    --if-exists \
-    | gzip > "${BACKUP_FILE}"
-
-if [ $? -eq 0 ]; then
-    echo "Backup completed: ${BACKUP_FILE}"
-
-    # Update latest symlink
-    ln -sf "${BACKUP_FILE}" "${LATEST_LINK}"
-
-    # Verify backup
-    if gunzip -t "${BACKUP_FILE}" 2>/dev/null; then
-        echo "Backup verification: PASSED"
-    else
-        echo "Backup verification: FAILED"
-        exit 1
-    fi
-
-    # Cleanup old backups
-    find "${BACKUP_DIR}" -name "ar3mis_cloud_*.sql.gz" -mtime +${RETENTION_DAYS} -delete
-    echo "Cleaned up backups older than ${RETENTION_DAYS} days"
-
-    # Log backup size
-    BACKUP_SIZE=$(du -h "${BACKUP_FILE}" | cut -f1)
-    echo "Backup size: ${BACKUP_SIZE}"
-
-else
-    echo "Backup FAILED"
-    rm -f "${BACKUP_FILE}"
-    exit 1
-fi
-
-echo "Backup finished at $(date)"
+find "$directory" -maxdepth 1 -name 'ar3mis_cloud_*.sql.gz' -mtime +"$(setting AR3MIS_BACKUP_DB_DAYS 30)" -delete

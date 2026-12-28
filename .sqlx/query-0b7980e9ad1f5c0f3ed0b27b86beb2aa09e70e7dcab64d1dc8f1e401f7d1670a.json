@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM files\n             WHERE owner_id = $1 AND trash_root_id = id AND deleted_at < NOW() - make_interval(days => $2::int)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0b7980e9ad1f5c0f3ed0b27b86beb2aa09e70e7dcab64d1dc8f1e401f7d1670a"
+}

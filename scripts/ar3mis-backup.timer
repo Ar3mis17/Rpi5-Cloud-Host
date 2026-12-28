@@ -1,12 +1,11 @@
 [Unit]
-Description=Daily Ar3mis Cloud Backup Timer
-Requires=ar3mis-backup.service
+Description=Ar3mis Cloud backup every night
 
 [Timer]
 OnCalendar=daily
+# Makes up for it if the computer was off at that time.
 Persistent=true
 RandomizedDelaySec=30m
-AccuracySec=1h
 
 [Install]
 WantedBy=timers.target

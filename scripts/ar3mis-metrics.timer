@@ -1,11 +1,9 @@
 [Unit]
-Description=Ar3mis Cloud Metrics Collection Timer (every minute)
-Requires=ar3mis-metrics.service
+Description=Ar3mis Cloud metrics every minute
 
 [Timer]
-OnCalendar=*:0/1
-Persistent=true
-AccuracySec=30s
+OnCalendar=minutely
+AccuracySec=10s
 
 [Install]
 WantedBy=timers.target

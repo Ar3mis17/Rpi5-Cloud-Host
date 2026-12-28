@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM object_deletions WHERE storage_key = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d09f4d1f2430f1dd95ca9aab0f6d0353bff6ed646e5ff9ee9f9af4d3a23215b4"
+}

@@ -1,0 +1,25 @@
+# Web server of the local stack in compose.local.yaml: the app and the API under one
+# address, without HTTPS. The Raspberry Pi uses caddy/config/Caddyfile instead.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+import app.caddy
+
+:8080 {
+	header -Server
+
+	# Everything the API is responsible for. Its answers, errors included, are passed on
+	# as they are and never replaced by a page of the app.
+	@api path /api /api/* /health
+	handle @api {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		root * /srv
+		import app
+	}
+}

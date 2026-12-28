@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ar3mis Cloud</title>
+    <meta name="description" content="Self-hosted cloud storage" />
+    <meta name="robots" content="noindex" />
+    <meta name="color-scheme" content="light dark" />
+    <link data-trunk rel="icon" type="image/svg+xml" href="assets/icon.svg" />
+    <link data-trunk rel="css" href="styles.css" />
+    <!-- Compiles the app. boot.js starts it. -->
+    <link data-trunk rel="rust" data-bin="frontend" data-wasm-opt="0" data-integrity="none" />
+    <script data-trunk type="module" src="boot.js"></script>
+  </head>
+  <body>
+    <!-- Removed as soon as the app runs. -->
+    <div id="boot">
+      <p id="boot-message" role="status">Loading Ar3mis Cloud…</p>
+      <noscript><p>Ar3mis Cloud needs JavaScript. Allow it for this site and reload the page.</p></noscript>
+    </div>
+    <!-- Shown if the app crashes, because it cannot show anything itself then. -->
+    <div id="crash" role="alert" hidden>
+      <p>Something went wrong and the app has stopped. Your files on the server are safe.</p>
+      <p><a href="">Reload the page</a></p>
+    </div>
+  </body>
+</html>

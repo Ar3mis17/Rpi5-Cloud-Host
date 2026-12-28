@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE password_reset_tokens SET used_at = NOW()\n         FROM users\n         WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW()\n           AND users.id = user_id AND users.is_active\n         RETURNING user_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "00d9d39f20bfbeb7da18b1e81fa263a60ad3bfba38de343718d9e8ac934cf06b"
+}

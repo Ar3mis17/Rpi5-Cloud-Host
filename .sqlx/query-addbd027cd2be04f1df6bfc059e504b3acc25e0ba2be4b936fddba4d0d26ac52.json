@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT chunk_number, size_bytes, sha256 FROM upload_chunks WHERE upload_id = $1 ORDER BY chunk_number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "chunk_number",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "size_bytes",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "sha256",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "addbd027cd2be04f1df6bfc059e504b3acc25e0ba2be4b936fddba4d0d26ac52"
+}

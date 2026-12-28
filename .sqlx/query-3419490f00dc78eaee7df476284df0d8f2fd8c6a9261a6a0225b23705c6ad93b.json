@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(*) AS \"count!\" FROM files\n           WHERE owner_id = $1 AND COALESCE(parent_id, 0) = COALESCE($2::bigint, 0) AND deleted_at IS NULL\n             AND (is_folder OR NOT $3)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3419490f00dc78eaee7df476284df0d8f2fd8c6a9261a6a0225b23705c6ad93b"
+}

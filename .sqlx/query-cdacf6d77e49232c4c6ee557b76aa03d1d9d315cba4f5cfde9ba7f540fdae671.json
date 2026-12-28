@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE files SET deleted_at = NULL, trash_root_id = NULL, updated_at = NOW()\n         WHERE owner_id = $1 AND deleted_at IS NOT NULL AND trash_root_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cdacf6d77e49232c4c6ee557b76aa03d1d9d315cba4f5cfde9ba7f540fdae671"
+}

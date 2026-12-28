@@ -1,0 +1,82 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT access AS \"access!\", recipient_user_id, expires_at,\n                  COALESCE(expires_at <= NOW(), false) AS \"is_expired!\",\n                  users.username AS owner_username, files.owner_id, files.name, storage_key AS \"storage_key!\",\n                  mime_type, size_bytes, checksum\n           FROM shares JOIN files ON files.id = file_id JOIN users ON users.id = shares.owner_id\n           WHERE share_token = $1 AND revoked_at IS NULL AND files.deleted_at IS NULL AND NOT is_folder\n             AND users.is_active",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "access!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "recipient_user_id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "expires_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "is_expired!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "owner_username",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "owner_id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 6,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "storage_key!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "mime_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "size_bytes",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 10,
+        "name": "checksum",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      null,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "aa5ca71abddba2e90bc4303fdedb9948cf797f31ef80b3a8817180c07fb7d8ac"
+}

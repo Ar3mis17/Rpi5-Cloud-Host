@@ -1,0 +1,11 @@
+# SQLx checks queries against the committed metadata in .sqlx/ by default, so a
+# build never needs a database and never connects to one it happens to find in a
+# DATABASE_URL or .env file. `cargo sqlx prepare` overrides this for itself; see
+# scripts/sqlx-prepare.sh.
+[env]
+SQLX_OFFLINE = "true"
+
+# The release build of the browser app leaves out all names, which are most of the file.
+# This section has to stay, because wasm-bindgen reads from it what the compiler used.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=--keep-section=target_features"]

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT quota_bytes, used_bytes,\n                  (SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM files\n                   WHERE owner_id = $1 AND deleted_at IS NOT NULL) AS \"trashed_bytes!\",\n                  (SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM upload_sessions\n                   WHERE owner_id = $1 AND completed_at IS NULL AND expires_at > NOW()) AS \"reserved_bytes!\"\n           FROM user_storage WHERE user_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "quota_bytes",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "used_bytes",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "trashed_bytes!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "reserved_bytes!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "31a6e2492bf5ed548a04245a9d3a3e779f3a4b128eca67cd423930a507ca1923"
+}

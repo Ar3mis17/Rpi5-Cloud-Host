@@ -1,28 +1,22 @@
-use leptos::*;
-use leptos_meta::*;
-use leptos_router::*;
-use wasm_logger;
-use console_error_panic_hook;
+//! The browser app of Ar3mis Cloud.
+//!
+//! It runs entirely in the browser and talks to the server through [`api`]. The types and
+//! paths of that API come from the `shared` crate, which the server is built with as well.
 
-mod app;
-mod components;
 mod api;
-mod store;
-mod hooks;
-
-use app::App;
+mod app;
+mod device;
+mod format;
+mod pages;
+mod session;
+mod ui;
+mod uploads;
 
 fn main() {
-    console_error_panic_hook::set_once();
-    wasm_logger::init(wasm_logger::Config::default());
-
-    mount_to_body(|| {
-        view! {
-            <Meta name="description" content="Ar3mis Cloud - Personal Cloud Storage"/>
-            <Title text="Ar3mis Cloud"/>
-            <Router>
-                <App/>
-            </Router>
-        }
-    })
+    std::panic::set_hook(Box::new(|info| {
+        console_error_panic_hook::hook(info);
+        device::show_crash_message();
+    }));
+    device::remove_boot_message();
+    leptos::mount::mount_to_body(app::App);
 }

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shares SET revoked_at = NOW() WHERE file_id = ANY($1) AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4533d5055f02d0ff98b664fdbfb9501d822f5ac9f44d5aa691164fdf04bed20d"
+}

@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO upload_sessions\n             (id, owner_id, parent_id, filename, mime_type, size_bytes, chunk_size_bytes, on_conflict,\n              storage_key, expires_at)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING expires_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "expires_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Int8",
+        "Varchar",
+        "Varchar",
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ec2f891b46cc88ec71d8116ca826f37ee54249b69fe83c7716bd0209bbf3d137"
+}

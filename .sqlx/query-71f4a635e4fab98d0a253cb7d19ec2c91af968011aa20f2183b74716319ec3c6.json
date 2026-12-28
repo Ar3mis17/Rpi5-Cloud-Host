@@ -1,0 +1,80 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, parent_id, name, mime_type, size_bytes, checksum, is_folder,\n                  (SELECT COUNT(*) FROM shares\n                   WHERE shares.file_id = files.id AND revoked_at IS NULL\n                     AND (expires_at IS NULL OR expires_at > NOW())) AS \"active_share_count!\",\n                  created_at, updated_at\n           FROM files\n           WHERE owner_id = $1 AND COALESCE(parent_id, 0) = COALESCE($2::bigint, 0) AND deleted_at IS NULL\n             AND (is_folder OR NOT $3)\n           ORDER BY is_folder DESC, lower(name), name, id\n           LIMIT $4 OFFSET $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "parent_id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "mime_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "size_bytes",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "checksum",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "is_folder",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "active_share_count!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Bool",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "71f4a635e4fab98d0a253cb7d19ec2c91af968011aa20f2183b74716319ec3c6"
+}

@@ -1,0 +1,39 @@
+# Rust and Trunk build output
+/target/
+**/target/
+/frontend/dist/
+
+# Secrets and machine-local configuration (templates are committed)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets/
+
+# Local runtime data, never part of the source
+/.local/
+/data/
+/backups/
+*.log
+
+# Browser tests
+node_modules/
+/tests/e2e/.app/
+/tests/e2e/test-results*/
+/tests/e2e/playwright-report*/
+
+# Python caches from the archived FastAPI tree
+__pycache__/
+*.pyc
+
+# Vercel CLI state
+.vercel/
+
+# Editors and operating systems
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

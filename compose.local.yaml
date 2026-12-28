@@ -1,0 +1,79 @@
+# Everything on one computer, for trying the platform out and for the browser tests:
+#
+#   docker compose -f compose.local.yaml up --build
+#
+# Then open http://localhost:8080. Emails are not delivered but shown at
+# http://localhost:8025. Nothing here is used by the production setup in compose.yaml:
+# the data is in volumes of its own, and the passwords below only protect test data that
+# cannot be reached from other computers.
+
+name: ar3mis-local
+
+services:
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_USER: ar3mis_local
+      POSTGRES_PASSWORD: only-for-the-local-stack
+      POSTGRES_DB: ar3mis_local
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP, because the server that prepares a new database only uses a socket.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  mail:
+    image: axllent/mailpit:v1.35.1
+    environment:
+      MP_DISABLE_VERSION_CHECK: "true"
+    ports:
+      - "127.0.0.1:${AR3MIS_LOCAL_MAIL_PORT:-8025}:8025"
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    environment:
+      POSTGRES_USER: ar3mis_local
+      POSTGRES_PASSWORD: only-for-the-local-stack
+      POSTGRES_DB: ar3mis_local
+      AR3MIS_DATABASE_HOST: db
+      AR3MIS_JWT_SECRET: only-for-the-local-stack-and-known-to-everyone
+      AR3MIS_PUBLIC_BASE_URL: http://localhost:${AR3MIS_LOCAL_PORT:-8080}
+      # Not every browser accepts secure cookies from http://localhost.
+      AR3MIS_SESSION_COOKIE_SECURE: "false"
+      AR3MIS_REGISTRATION_ENABLED: "true"
+      AR3MIS_TRUST_PROXY_HEADERS: "true"
+      AR3MIS_SMTP_HOST: mail
+      AR3MIS_SMTP_PORT: "1025"
+      AR3MIS_SMTP_TLS: none
+      AR3MIS_SMTP_FROM: Ar3mis Cloud <cloud@localhost>
+    volumes:
+      - files:/data
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    ports:
+      - "127.0.0.1:${AR3MIS_LOCAL_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    # The program file carries this capability and does not start without it.
+    cap_add: [NET_BIND_SERVICE]
+
+volumes:
+  db:
+  files:

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE ancestors AS (\n               SELECT id, parent_id, name, 1 AS distance FROM files\n               WHERE id = $1 AND owner_id = $2 AND is_folder AND deleted_at IS NULL\n               UNION ALL\n               SELECT files.id, files.parent_id, files.name, distance + 1\n               FROM files JOIN ancestors ON files.id = ancestors.parent_id\n           )\n           SELECT id AS \"id!\", name AS \"name!\" FROM ancestors ORDER BY distance DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "name!",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "a4d259393d29e1283ad5a0f23432cbec690582db0c5216ef41dbf3b6933eec78"
+}
