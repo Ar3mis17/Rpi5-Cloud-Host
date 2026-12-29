@@ -34,16 +34,6 @@ fi
 systemctl daemon-reload
 systemctl enable --now --quiet "${timers[@]}"
 systemctl list-timers --no-pager "${timers[@]}"
-
-if systemctl is-enabled --quiet ar3mis-harden.service 2>/dev/null; then
-	cat <<-'END'
-
-		Warning: ar3mis-harden.service of an earlier version still runs whenever the computer
-		starts. It blocks Pi-hole's DNS in the firewall and turns off the IP forwarding that Docker
-		needs, see legacy/README.md. To stop that:
-		  sudo systemctl disable ar3mis-harden.service
-	END
-fi
 echo
 echo "To run them now: sudo systemctl start ar3mis-backup.service ar3mis-health.service"
 echo "What they said:  journalctl -u ar3mis-backup.service -u ar3mis-health.service --since today"

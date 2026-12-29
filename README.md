@@ -617,8 +617,8 @@ alone, with an explanation. If the old version had no accounts, create yours now
 Continue with [Put the app on Vercel](#4-put-the-app-on-vercel) and the steps after it. Two things
 that the old version may have left behind:
 
-- `ar3mis-harden.service` blocks the DNS of Pi-hole at every start. `install-services.sh` warns if it is
-  active, [legacy/README.md](legacy/README.md) explains it.
+- `harden-production.sh` changed the firewall if somebody ran it, and since then other devices cannot use
+  the DNS of Pi-hole anymore. [legacy/README.md](legacy/README.md) shows how to check and undo that.
 - The old backups `files_*.tar.gz` stay until you delete them. `restore.sh --files` can read them.
   Old dumps of the database are deleted after 30 days, so copy one elsewhere if you want to keep it.
 

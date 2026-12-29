@@ -34,13 +34,19 @@ it and converts it without losing data. See "Upgrade from the FastAPI version" i
 - allows SSH only for a user named `ar3mis` and only with a key,
 - bans everybody who gets ten answers with the status 401, 403 or 429 within a minute, which normal use of the app can cause.
 
-If it was installed before, stop it from running at every start:
+`ar3mis-harden.service` never starts by itself, because its `[Install]` section is missing. But if somebody
+ran the script or started the service, all these changes are still there. Look at each of these files and
+decide: `/etc/ssh/sshd_config.d/99-ar3mis-hardening.conf`, `/etc/sysctl.d/99-ar3mis-hardening.conf`,
+`/etc/modprobe.d/ar3mis-filesystems.conf`, `/etc/fail2ban/jail.d/ar3mis.conf`,
+`/etc/logrotate.d/ar3mis-cloud` and `/etc/docker/daemon.json`. The rules of the firewall:
 
 ```bash
-sudo systemctl disable ar3mis-harden.service
+sudo ufw status
 ```
 
-What it changed so far stays in place, in these files. Look at each of them and decide:
-`/etc/ssh/sshd_config.d/99-ar3mis-hardening.conf`, `/etc/sysctl.d/99-ar3mis-hardening.conf`,
-`/etc/modprobe.d/ar3mis-filesystems.conf`, `/etc/fail2ban/jail.d/ar3mis.conf`,
-`/etc/logrotate.d/ar3mis-cloud`, `/etc/docker/daemon.json`, and the rules shown by `sudo ufw status`.
+If port 53 is not in there, only the Raspberry Pi itself can use Pi-hole. This allows it for the usual
+addresses of home networks again:
+
+```bash
+sudo ufw allow from 192.168.0.0/16 to any port 53
+```
