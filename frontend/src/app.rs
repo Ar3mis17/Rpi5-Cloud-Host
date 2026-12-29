@@ -40,10 +40,14 @@ pub fn App() -> impl IntoView {
     device::on_session_change(move || spawn_local(api.load_session()));
 
     view! {
-        <Title formatter=|page: String| match page.as_str() {
-            "" => "Ar3mis Cloud".to_string(),
-            page => format!("{page} · Ar3mis Cloud"),
-        }/>
+        // The empty text counts until a page has a title of its own. Without it nothing is shown.
+        <Title
+            text=""
+            formatter=|page: String| match page.as_str() {
+                "" => "Ar3mis Cloud".to_string(),
+                page => format!("{page} · Ar3mis Cloud"),
+            }
+        />
         <Router>
             <KeepFocus/>
             <Routes fallback=NotFound>
