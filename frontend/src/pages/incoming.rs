@@ -105,11 +105,13 @@ pub fn Incoming(
 }
 
 fn describe(files: &[File]) -> String {
-    let size = files.iter().map(|file| file.size() as i64).sum();
     let names: Vec<_> = files.iter().take(NAMES_SHOWN).map(File::name).collect();
     let more = match files.len() - names.len() {
         0 => String::new(),
         more => format!(" and {more} more"),
     };
-    format!("{}{more} · {}", names.join(", "), format::size(size))
+    let bytes = files.iter().map(|file| file.size() as i64).sum();
+    // The number and the unit stay together at the end of a line.
+    let size = format::size(bytes).replace(' ', "\u{a0}");
+    format!("{}{more} · {size}", names.join(", "))
 }
