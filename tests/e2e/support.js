@@ -26,6 +26,9 @@ export class Visitor {
     this.name = `${name}-${randomBytes(4).toString('hex')}`;
     this.email = `${this.name}@example.test`;
     page.on('console', (message) => {
+      // This is what Firefox calls the code of Playwright. While a test is recorded, it measures
+      // pages that are still loading, and Firefox warns about that.
+      if (message.text().includes('{file: "debugger eval code"')) return;
       if (['error', 'warning'].includes(message.type())) this.#complain(message.text());
     });
     page.on('pageerror', (error) => this.#complain(error.message));

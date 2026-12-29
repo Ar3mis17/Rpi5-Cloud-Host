@@ -38,6 +38,51 @@ test('register, sign out and sign in with the email address', async ({ visitor }
   await expect(ada.page.locator('.user')).toHaveText(ada.name);
 });
 
+test('without a server the app says so and can try again', async ({ visitor }) => {
+  const ada = await visitor('ada');
+  ada.tolerate(/status of 40[14]/);
+  // This is how Vercel answers, where only the app is.
+  await ada.page.route('**/api/**', (route) => {
+    route.fulfill({ status: 404, contentType: 'text/plain', body: 'The page could not be found' });
+  });
+  await ada.page.goto('/');
+  await expect(ada.page.getByRole('alert')).toContainText('no Ar3mis Cloud server at this address');
+  await expect(ada.page).toHaveTitle('Ar3mis Cloud');
+
+  await ada.page.unroute('**/api/**');
+  await ada.button('Try again').click();
+  await expect(ada.heading('Sign in')).toBeVisible();
+  await expect(ada.page).toHaveTitle('Sign in · Ar3mis Cloud');
+});
+
+test('the address of Vercel leads to the server', async ({ visitor, baseURL }) => {
+  const ada = await visitor('ada');
+  // Firefox announces that it deletes the data of pages that only lead somewhere else. There is none.
+  ada.tolerate(/classified as a bounce tracker/);
+  await ada.register();
+  await ada.createFolder('Photos');
+  await ada.openFolder('Photos');
+  const folder = new URL(ada.page.url());
+
+  // The page as vercel-build.sh prepares it with AR3MIS_SERVER_URL. The server gets it from Vercel
+  // as well, and there it only starts the app.
+  const isPrepared = (url) => url.hostname.endsWith('.vercel.app') || url.href === folder.href;
+  await ada.page.route(isPrepared, async (route) => {
+    const { pathname } = new URL(route.request().url());
+    const response = await ada.page.request.get(pathname, { headers: { 'accept-encoding': 'identity' } });
+    const { 'cross-origin-opener-policy': _, ...headers } = response.headers();
+    let body = await response.body();
+    if (headers['content-type'].startsWith('text/html')) {
+      body = body.toString().replace('<head>', `<head><meta name="server" content="${baseURL}">`);
+    }
+    await route.fulfill({ response, headers, body });
+  });
+  await ada.page.goto(`https://ar3mis.vercel.app${folder.pathname}`, { waitUntil: 'commit' });
+  await expect(ada.page).toHaveURL(folder.href);
+  await expect(ada.heading('Photos')).toBeVisible();
+  await expect(ada.page.locator('meta[name=server]')).toHaveAttribute('content', baseURL);
+});
+
 test('signing in leads to the address that was asked for', async ({ visitor }) => {
   const ada = await visitor('ada');
   await ada.register();

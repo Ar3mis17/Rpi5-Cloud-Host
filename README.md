@@ -239,8 +239,9 @@ scripts/preflight.sh
 docker compose build
 ```
 
-Compiling takes a while on a Raspberry Pi. It uses two compilers at a time, so that 2 GB of free
-memory are enough. `free -h` shows them as available. Then start it and wait until it is healthy:
+Compiling takes about seven minutes on a Raspberry Pi 5, and two for a later update. It uses two
+compilers at a time, so that 2 GB of free memory are enough. `free -h` shows them as available. Then
+start it and wait until it is healthy:
 
 ```bash
 docker compose up --detach --wait
@@ -262,9 +263,8 @@ Skip this if the app should come from the Raspberry Pi, see below.
 
 In the settings of the Vercel project, under *Build and Deployment*, set **Root Directory** to
 `frontend` and leave **Include files outside the root directory** switched on. Everything else is in
-`frontend/vercel.json`. No environment variables are needed. A build takes ten to twenty minutes,
-because it compiles two tools that the project needs. It takes only a few if Vercel still has them
-from an earlier build.
+`frontend/vercel.json`. A build takes ten to twenty minutes, because it compiles two tools that the
+project needs. It takes only a few if Vercel still has them from an earlier build.
 
 The Raspberry Pi has to be able to read the app without signing in to Vercel:
 
@@ -275,8 +275,13 @@ curl --head https://your-project.vercel.app/
 This must say `200`. If it says `401` or `302`, change **Deployment Protection** in the project, so
 that it does not cover the production address, or use a custom domain of the project.
 
-People always open the app under the address of your server, never under `vercel.app`: there is no
-API under that address, and the app says so.
+Vercel only has the app, without a server. So the app works under the address of your server, and
+under `vercel.app` it only says that there is no server.
+
+If the Vercel address is easier to remember, it can **lead to your server**. In the settings of the
+Vercel project, under *Environment Variables*, add `AR3MIS_SERVER_URL` with the address of your server,
+for example `https://pi.tail1234.ts.net:8443`. It takes effect with the next deployment. Everybody who
+opens the Vercel address can then see that of your server.
 
 <details>
 <summary>The app from the Raspberry Pi instead, without Vercel</summary>
@@ -350,10 +355,9 @@ http://:80 {
 ```
 
 <details>
-<summary>From the internet without port forwarding: Tailscale Funnel</summary>
+<summary>Without port forwarding: Tailscale, only for your own devices or for everybody</summary>
 
-This works behind CGNAT and needs neither a domain nor open ports. **Everybody on the internet can then
-open the sign-in page**, so use a good password and leave `AR3MIS_REGISTRATION_ENABLED` off.
+This works behind CGNAT and needs neither a domain nor open ports.
 
 First look at what Tailscale already publishes on the Raspberry Pi:
 
@@ -385,21 +389,36 @@ In the file `.env` next to `compose.yaml`, tell the health check about it:
 AR3MIS_CADDY_ADDRESS=http://127.0.0.1:8090
 ```
 
-Run `install-system.sh` as above, then publish it. The first time, Tailscale may show a link where you
-have to allow this:
+Run `install-system.sh` as above. Then choose who can open the address. Each of these two commands
+replaces the other one.
 
-```bash
-sudo tailscale funnel --bg --https=8443 8090
-```
-
-To take it off the internet again, but keep it for your own devices with Tailscale:
+**Only your own devices.** Nobody else can even see the sign-in page. Install
+[Tailscale](https://tailscale.com/download) on each device and sign in there with the same account as on
+the Raspberry Pi. They normally connect to it directly. Links that you share only work on these devices,
+too.
 
 ```bash
 sudo tailscale serve --bg --https=8443 8090
 ```
 
-`sudo tailscale serve --https=8443 off` ends that as well. Never use `tailscale serve reset` for it: that
-also removes all other apps.
+**Everybody on the internet.** Your devices do not need Tailscale, but everybody can open the sign-in
+page. Use a good password and leave `AR3MIS_REGISTRATION_ENABLED` off. The first time, Tailscale may show
+a link where you have to allow this:
+
+```bash
+sudo tailscale funnel --bg --https=8443 8090
+```
+
+All data then takes a detour through servers of Tailscale. They cannot read it, but they
+[limit the speed](https://tailscale.com/docs/features/tailscale-funnel). In a test with a Raspberry Pi 5
+at home it was about 1 MB per second, so 1 GB would take a quarter of an hour.
+
+`sudo tailscale serve --https=8443 off` ends both. Never use `tailscale serve reset` for it: that also
+removes all other apps.
+
+**The Raspberry Pi has to stay signed in to Tailscale.** Normally that ends after 180 days, and then
+nobody can open the cloud any more. In the [list of your devices](https://login.tailscale.com/admin/machines),
+open the menu of the Raspberry Pi and choose **Disable key expiry**.
 
 Apps under the same name are not completely separate, because browsers send cookies to all ports of a
 name. Somebody who has taken over one of them could get hold of sessions of the others. Only a name of
@@ -617,8 +636,8 @@ alone, with an explanation. If the old version had no accounts, create yours now
 Continue with [Put the app on Vercel](#4-put-the-app-on-vercel) and the steps after it. Two things
 that the old version may have left behind:
 
-- `ar3mis-harden.service` blocks the DNS of Pi-hole at every start. `install-services.sh` warns if it is
-  active, [legacy/README.md](legacy/README.md) explains it.
+- `harden-production.sh` changed the firewall if somebody ran it, and since then other devices cannot use
+  the DNS of Pi-hole anymore. [legacy/README.md](legacy/README.md) shows how to check and undo that.
 - The old backups `files_*.tar.gz` stay until you delete them. `restore.sh --files` can read them.
   Old dumps of the database are deleted after 30 days, so copy one elsewhere if you want to keep it.
 
@@ -676,7 +695,8 @@ docker compose logs --tail 50 api
 | `the database refused the connection` | `POSTGRES_PASSWORD` was changed after the database had been created. Put the former one back. |
 | `the storage directory … belongs to a different database` | The disk or the database was exchanged. If that is right, for example after restoring only one of them, run `docker compose run --rm api adopt-storage`. |
 | Signing in works, but the next page asks for it again | The app was opened with `http://`. Browsers then do not keep secure cookies. Use `https://`. |
-| "There is no Ar3mis Cloud server at this address" | The app was opened at its Vercel address. Use the address of your server. |
+| "There is no Ar3mis Cloud server at this address" | The app was opened at its Vercel address. Use the address of your server, or let the Vercel address [lead there](#4-put-the-app-on-vercel). |
+| The address only works on some devices | With `tailscale serve`, every device needs Tailscale. It has to be signed in to the same account and switched on. |
 | Vercel's own sign-in page appears | Deployment Protection, see [Put the app on Vercel](#4-put-the-app-on-vercel). |
 | The browser warns about the certificate | With `AR3MIS_TLS=internal`, install `/var/caddy/pki/authorities/local/root.crt` on the device. With Let's Encrypt, `journalctl --unit caddy-pihole` says why there is no certificate. |
 | Uploads are refused although the quota is not reached | At least `AR3MIS_STORAGE_MIN_FREE_MB` has to stay free on the disk. |

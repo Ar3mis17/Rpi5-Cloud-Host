@@ -8,6 +8,16 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# Optional: where the server is, for example https://cloud.example.com. With it, the address of
+# Vercel leads to the server, see boot.js. Checked first, because everything else takes minutes.
+server=${AR3MIS_SERVER_URL:-}
+server=${server%/}
+server=${server,,}
+if [[ -n $server && (! $server =~ ^https://[a-z0-9.-]+(:[0-9]+)?$ || $server =~ \.vercel\.app(:|$)) ]]; then
+	echo "AR3MIS_SERVER_URL is not the address of a server, such as https://cloud.example.com or https://pi.tail1234.ts.net:8443" >&2
+	exit 1
+fi
+
 TRUNK=0.22.3
 WASM_BINDGEN=0.2.130 # has to be the version in Cargo.lock
 
@@ -37,3 +47,10 @@ rustup toolchain install
 
 trunk build --release
 rm -f dist/.trunk-lock
+
+if [[ -n $server ]]; then
+	meta="<meta name=\"server\" content=\"$server\">"
+	sed -i "s|<head>|&$meta|" dist/index.html
+	grep -qF "$meta" dist/index.html || { echo "The address of the server is not in dist/index.html" >&2; exit 1; }
+	echo "The address of Vercel leads to $server"
+fi
