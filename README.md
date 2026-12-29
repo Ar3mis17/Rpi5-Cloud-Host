@@ -239,8 +239,9 @@ scripts/preflight.sh
 docker compose build
 ```
 
-Compiling takes a while on a Raspberry Pi. It uses two compilers at a time, so that 2 GB of free
-memory are enough. `free -h` shows them as available. Then start it and wait until it is healthy:
+Compiling takes about seven minutes on a Raspberry Pi 5, and two for a later update. It uses two
+compilers at a time, so that 2 GB of free memory are enough. `free -h` shows them as available. Then
+start it and wait until it is healthy:
 
 ```bash
 docker compose up --detach --wait
@@ -400,6 +401,11 @@ sudo tailscale serve --bg --https=8443 8090
 
 `sudo tailscale serve --https=8443 off` ends that as well. Never use `tailscale serve reset` for it: that
 also removes all other apps.
+
+All data takes a detour through servers of Tailscale. They cannot read it, but they
+[limit the speed](https://tailscale.com/docs/features/tailscale-funnel). In a test with a Raspberry Pi 5
+at home it was about 1 MB per second, so 1 GB would take a quarter of an hour. Devices that have
+Tailscale themselves normally connect directly, at the same address.
 
 Apps under the same name are not completely separate, because browsers send cookies to all ports of a
 name. Somebody who has taken over one of them could get hold of sessions of the others. Only a name of
