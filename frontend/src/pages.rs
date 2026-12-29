@@ -4,6 +4,7 @@ pub mod dashboard;
 pub mod file_dialogs;
 pub mod files;
 pub mod forgot_password;
+pub mod incoming;
 pub mod login;
 pub mod not_found;
 pub mod open_share;

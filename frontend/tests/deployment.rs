@@ -82,3 +82,31 @@ fn caddy_and_vercel_send_the_same_headers() {
     }
     assert_eq!(compared, 5);
 }
+
+/// The browser sends them to where the manifest says. sw.js has to know that address, and the
+/// web servers do as well, for browsers that have lost sw.js.
+#[test]
+fn shared_files_are_expected_where_they_arrive() {
+    let manifest: Value = serde_json::from_str(&read("frontend/manifest.json")).unwrap();
+    let target = &manifest["share_target"];
+    let action = target["action"].as_str().unwrap();
+    let field = target["params"]["files"][0]["name"].as_str().unwrap();
+
+    let worker = read("frontend/sw.js");
+    assert_eq!(between(&worker, "const RECEIVE = \"", &END), action);
+    assert_eq!(between(&worker, "form.getAll(\"", &END), field);
+    let app = between(&worker, "const APP_WITH_FILES = \"", &END);
+    let device = read("frontend/src/device.rs");
+    let marker = between(&device, "const WITH_FILES: &str = \"", &END);
+    assert!(app.ends_with(marker), "{app} does not end with {marker}");
+
+    let vercel: Value = serde_json::from_str(&read("frontend/vercel.json")).unwrap();
+    let redirect = &vercel["redirects"][0];
+    assert_eq!(redirect["source"], action);
+    assert_eq!(redirect["destination"], app);
+    let redirect = format!("redir {action} {app} {}\n", redirect["statusCode"]);
+    assert!(
+        read("caddy/config/app.caddy").contains(&redirect),
+        "app.caddy does not have {redirect}"
+    );
+}

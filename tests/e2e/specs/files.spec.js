@@ -41,8 +41,32 @@ test('the page says when the app does not load', async ({ visitor }) => {
     await expect(ada.page.getByRole('status')).toContainText('The app could not be loaded.');
     await ada.page.unroute(/\.wasm$/);
   }
-  await ada.page.reload();
+  await ada.page.getByRole('link', { name: 'Reload the page' }).click();
   await expect(ada.heading('Sign in')).toBeVisible();
+});
+
+test('returning to the app shows what has changed on other devices', async ({ visitor }) => {
+  const ada = await visitor('ada');
+  await ada.register();
+  // The page does not take part in this.
+  const createElsewhere = (name) => ada.api('POST', '/files/folder', { name, parent_id: null });
+  // Pages of a test are always visible, so nobody can return to them.
+  const comeBack = () =>
+    ada.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  await createElsewhere('From the phone');
+  await expect(ada.page.getByText('Nothing here yet')).toBeVisible();
+  await comeBack();
+  await expect(ada.row('From the phone')).toBeVisible();
+
+  // Devices that have just been switched on do not have a connection yet.
+  ada.tolerate(/Failed to load resource/);
+  const quota = '**/api/v1/files/quota';
+  await ada.page.route(quota, (route) => route.abort());
+  await createElsewhere('From the tablet');
+  await Promise.all([ada.page.waitForEvent('requestfailed'), comeBack()]);
+  await ada.page.unroute(quota);
+  await expect(ada.row('From the phone')).toBeVisible();
+  await expect(ada.row('From the tablet')).toBeVisible();
 });
 
 test('folders in folders', async ({ visitor }) => {

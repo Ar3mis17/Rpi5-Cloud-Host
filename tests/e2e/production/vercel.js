@@ -10,14 +10,16 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 
 const [config, directory, port] = process.argv.slice(2);
-const { headers, rewrites } = JSON.parse(await readFile(config, 'utf8'));
-const { routes, error } = getTransformedRoutes({ headers, rewrites });
+const { headers, redirects, rewrites } = JSON.parse(await readFile(config, 'utf8'));
+const { routes, error } = getTransformedRoutes({ headers, redirects, rewrites });
 if (error) throw new Error(error.message);
 
 const TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.wasm': 'application/wasm',
 };
@@ -45,6 +47,7 @@ async function answer(request) {
       if (found) return { status: 200, headers: collected, ...found };
     } else if (route.src && new RegExp(route.src).test(pathname)) {
       Object.assign(collected, route.headers);
+      if (route.status) return { status: route.status, headers: collected, text: 'Redirecting...' };
       const found = route.dest && (await file(route.dest));
       if (found) return { status: 200, headers: collected, ...found };
     }

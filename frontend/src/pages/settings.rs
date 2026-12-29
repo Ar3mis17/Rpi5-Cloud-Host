@@ -4,6 +4,7 @@ use shared::{ChangePasswordRequest, SessionResponse, UpdateProfileRequest};
 
 use crate::{
     api::Api,
+    device,
     ui::{Await, Form, FormError, Loaded, Submit, TextField, Time, Toasts},
 };
 
@@ -15,6 +16,9 @@ pub fn Settings() -> impl IntoView {
         <ProfileForm/>
         <PasswordForm/>
         <Sessions/>
+        <Show when=device::is_secure>
+            <Install/>
+        </Show>
     }
 }
 
@@ -201,5 +205,54 @@ fn SessionItem(session: SessionResponse, end: Callback<i64>) -> impl IntoView {
                     }
                 })}
         </li>
+    }
+}
+
+/// Not every browser can install the app, and only some let a page ask for it.
+#[component]
+fn Install() -> impl IntoView {
+    let is_installed = RwSignal::new(device::is_installed());
+    let can_install = RwSignal::new(device::can_install());
+    let done = window_event_listener_untyped("appinstalled", move |_| is_installed.set(true));
+    // The offer may also come later. boot.js hears about it first and keeps it.
+    let offer =
+        window_event_listener_untyped("beforeinstallprompt", move |_| can_install.set(true));
+    on_cleanup(move || {
+        done.remove();
+        offer.remove();
+    });
+    let install = move |_| {
+        can_install.set(false);
+        device::install();
+    };
+    let action = move || {
+        if is_installed.get() {
+            view! { <p>"The app is installed on this device."</p> }.into_any()
+        } else if can_install.get() {
+            view! {
+                <footer>
+                    <button type="button" class="button primary" on:click=install>
+                        "Install"
+                    </button>
+                </footer>
+            }
+            .into_any()
+        } else {
+            view! {
+                <p class="muted">
+                    "Open the menu of your browser and choose \"Install\" or \"Add to Home screen\". If there is no such entry, try Chrome or Edge. On an iPhone or iPad, open this page in Safari, tap Share and choose \"Add to Home Screen\"."
+                </p>
+            }
+            .into_any()
+        }
+    };
+    view! {
+        <section class="card" aria-labelledby="install-title">
+            <h2 id="install-title">"App for this device"</h2>
+            <p>
+                "Installed as an app, your cloud has its own icon and window. On Android, it is also in the Share menu of other apps, so that you can send photos and files here."
+            </p>
+            {action}
+        </section>
     }
 }

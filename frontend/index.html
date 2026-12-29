@@ -7,7 +7,16 @@
     <meta name="description" content="Self-hosted cloud storage" />
     <meta name="robots" content="noindex" />
     <meta name="color-scheme" content="light dark" />
+    <!-- The colour of the bar above the app, which is the same as below it. -->
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#132130" media="(prefers-color-scheme: dark)" />
     <link data-trunk rel="icon" type="image/svg+xml" href="assets/icon.svg" />
+    <!-- For installing the app. The icons are assets/icon.svg in the sizes that this needs. -->
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link data-trunk rel="copy-file" href="manifest.json" />
+    <link data-trunk rel="copy-file" href="sw.js" />
+    <link data-trunk rel="copy-dir" href="assets/icons" />
     <link data-trunk rel="css" href="styles.css" />
     <!-- Compiles the app. boot.js starts it. -->
     <link data-trunk rel="rust" data-bin="frontend" data-wasm-opt="0" data-integrity="none" />
@@ -17,6 +26,7 @@
     <!-- Removed as soon as the app runs. -->
     <div id="boot">
       <p id="boot-message" role="status">Loading Ar3mis Cloud…</p>
+      <p id="boot-reload" hidden><a href="">Reload the page</a></p>
       <noscript><p>Ar3mis Cloud needs JavaScript. Allow it for this site and reload the page.</p></noscript>
     </div>
     <!-- Shown if the app crashes, because it cannot show anything itself then. -->

@@ -56,7 +56,8 @@ test('without a server the app says so and can try again', async ({ visitor }) =
 });
 
 test('the address of Vercel leads to the server', async ({ visitor, baseURL }) => {
-  const ada = await visitor('ada');
+  // The pages are replaced below, which does not work for those that sw.js fetches.
+  const ada = await visitor('ada', { serviceWorkers: 'block' });
   // Firefox announces that it deletes the data of pages that only lead somewhere else. There is none.
   ada.tolerate(/classified as a bounce tracker/);
   await ada.register();
