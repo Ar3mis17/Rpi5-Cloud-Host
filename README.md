@@ -416,6 +416,10 @@ at home it was about 1 MB per second, so 1 GB would take a quarter of an hour.
 `sudo tailscale serve --https=8443 off` ends both. Never use `tailscale serve reset` for it: that also
 removes all other apps.
 
+**The Raspberry Pi has to stay signed in to Tailscale.** Normally that ends after 180 days, and then
+nobody can open the cloud any more. In the [list of your devices](https://login.tailscale.com/admin/machines),
+open the menu of the Raspberry Pi and choose **Disable key expiry**.
+
 Apps under the same name are not completely separate, because browsers send cookies to all ports of a
 name. Somebody who has taken over one of them could get hold of sessions of the others. Only a name of
 its own prevents that, for example a domain.
