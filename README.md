@@ -726,6 +726,7 @@ docker compose logs --tail 50 api
 | Signing in works, but the next page asks for it again | The app was opened with `http://`. Browsers then do not keep secure cookies. Use `https://`. |
 | "There is no Ar3mis Cloud server at this address" | The app was opened at its Vercel address. Use the address of your server, or let the Vercel address [lead there](#4-put-the-app-on-vercel). |
 | The address only works on some devices | With `tailscale serve`, every device needs Tailscale. It has to be signed in to the same account and switched on. |
+| `ERR_CONNECTION_CLOSED`, although Tailscale is switched on | The browser looks up the address by itself instead of asking Tailscale. Turn off *Use secure DNS* in its settings, for example at `brave://settings/security` or `chrome://settings/security`, and restart it. On Android, also turn off *Private DNS* in the network settings. |
 | Vercel's own sign-in page appears | Deployment Protection, see [Put the app on Vercel](#4-put-the-app-on-vercel). |
 | The browser warns about the certificate | With `AR3MIS_TLS=internal`, install `/var/caddy/pki/authorities/local/root.crt` on the device. With Let's Encrypt, `journalctl --unit caddy-pihole` says why there is no certificate. |
 | Uploads are refused although the quota is not reached | At least `AR3MIS_STORAGE_MIN_FREE_MB` has to stay free on the disk. |
