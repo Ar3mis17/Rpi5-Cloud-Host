@@ -1,3 +1,6 @@
+use std::time::Duration;
+
+use gloo_timers::future::sleep;
 use leptos::{
     prelude::*,
     task::{spawn_local, spawn_local_scoped_with_cancellation},
@@ -8,10 +11,10 @@ use leptos_router::{
 };
 use shared::StorageQuota;
 
-use super::{login_link, upload_list::UploadList, GoTo};
+use super::{incoming::IncomingFiles, login_link, upload_list::UploadList, GoTo};
 use crate::{
     api::Api,
-    format,
+    device, format,
     session::SessionState,
     ui::{Glyph, Icon, IconButton, Loaded, Loading, Meter, Problem, Toasts},
     uploads::Uploads,
@@ -96,6 +99,10 @@ fn Frame() -> impl IntoView {
     let toasts = expect_context::<Toasts>();
     let changes = expect_context::<StorageChanges>();
     spawn_local_scoped_with_cancellation(expect_context::<Uploads>().load_unfinished());
+    let incoming = expect_context::<IncomingFiles>();
+    on_cleanup(move || incoming.clear());
+    // An installed app stays open for days and has no button to load it again.
+    device::on_return(move || spawn_local(look_for_changes(api, changes)));
 
     let quota = Loaded::new(move || {
         changes.track();
@@ -136,6 +143,21 @@ fn Frame() -> impl IntoView {
                 <Outlet/>
             </main>
         </div>
+    }
+}
+
+/// The user may have changed something on another device.
+async fn look_for_changes(api: Api, changes: StorageChanges) {
+    // A phone that has just been switched on needs a moment to connect. Until then, what is on
+    // the page is better than an error.
+    for seconds in [0, 2, 5] {
+        sleep(Duration::from_secs(seconds)).await;
+        if !api.session.is_signed_in_now() {
+            return;
+        }
+        if api.quota().await.is_ok() {
+            return changes.notify();
+        }
     }
 }
 

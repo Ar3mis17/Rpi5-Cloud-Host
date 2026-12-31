@@ -8,6 +8,7 @@ use super::{
     dashboard::StorageChanges,
     file_dialogs::{DeleteDialog, MoveDialog, NewFolderDialog, RenameDialog},
     folder_path,
+    incoming::Incoming,
     share_dialog::ShareDialog,
     upload_list::{list_files, FileButton},
     PageOf,
@@ -145,6 +146,9 @@ fn Folder(#[prop(into)] folder: Signal<Option<i64>>) -> impl IntoView {
                 </Show>
             </div>
             <div class:outdated=move || !is_current()>
+                <Show when=move || listing.error().is_none()>
+                    <Incoming folder folder_name=Signal::derive(title)/>
+                </Show>
                 <Await data=listing let:listing>
                     <Listing listing action/>
                 </Await>

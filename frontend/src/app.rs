@@ -15,6 +15,7 @@ use crate::{
         dashboard::Dashboard,
         files::{OpenedFolder, TopLevel},
         forgot_password::ForgotPassword,
+        incoming::IncomingFiles,
         login::Login,
         not_found::NotFound,
         open_share::OpenShare,
@@ -33,7 +34,15 @@ pub fn App() -> impl IntoView {
     provide_meta_context();
     let api = Api::new();
     provide_context(api);
-    provide_context(Toasts::new());
+    let toasts = Toasts::new();
+    provide_context(toasts);
+
+    // Asked for before anybody is signed in, because sw.js does not keep them for long.
+    let incoming = IncomingFiles::new();
+    provide_context(incoming);
+    if device::is_opened_with_files() {
+        spawn_local(incoming.load(toasts));
+    }
 
     spawn_local(api.load_session());
     // Signing in or out in one tab applies to all of them, since they share the cookies.

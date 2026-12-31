@@ -27,6 +27,7 @@ Browser ── HTTPS ──► Caddy ──┬── /api, /health ──► API
 [Tests](#tests) ·
 [Install on the Raspberry Pi](#install-on-the-raspberry-pi) ·
 [Accounts](#accounts) ·
+[Install the app on your devices](#install-the-app-on-your-devices) ·
 [Update and roll back](#update-and-roll-back) ·
 [Back up and restore](#back-up-and-restore) ·
 [Upgrade from the FastAPI version](#upgrade-from-the-fastapi-version) ·
@@ -462,6 +463,34 @@ All commands are run in `/opt/ar3mis-cloud`.
 | All commands | `docker compose run --rm api --help` |
 
 A change in `backend/.env` takes effect with `docker compose up --detach --wait`.
+
+## Install the app on your devices
+
+Phones and computers can install the app from the address of your server. It then has its own icon and
+window, and nobody has to remember the address. No app store is involved, and updates arrive on their
+own. The only condition is HTTPS with a certificate that the device trusts.
+
+| Device | How |
+| --- | --- |
+| Android, with Chrome or Samsung Internet | Open *Settings* in the app and choose **Install**. If there is no such button, the menu of the browser has *Install* or *Add to Home screen* |
+| Windows, Linux or Mac, with Chrome or Edge | The same |
+| iPhone or iPad | In Safari, tap *Share* and choose *Add to Home Screen* |
+| Mac with Safari | In the menu *File*, choose *Add to Dock* |
+
+On Android, the app is then also in the **Share** menu of other apps, for example the gallery. Shared
+files wait in the app until you have opened the right folder and agreed to upload them there.
+
+Whenever you return to the app, it looks for changes that you have made on other devices.
+
+What it does not do:
+
+- **Work without a connection.** It says that the server cannot be reached and offers to try again. No
+  files are kept on the device.
+- **Upload new photos on its own.** Websites cannot do that in the background.
+- **Appear in the Share menu of an iPhone.** Use *Upload files* in the app there.
+
+If you share something while the app is still uploading, the browser may ask whether you want to leave
+the page. Stay, and share it again when the uploads are done.
 
 ## Update and roll back
 

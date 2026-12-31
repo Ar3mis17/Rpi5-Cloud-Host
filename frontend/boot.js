@@ -5,6 +5,9 @@ const program = document.querySelector("meta[name=program]").content;
 // Only there if vercel-build.sh was told where the server is.
 const server = document.querySelector("meta[name=server]")?.content;
 
+// Browsers that can install the app say so once, possibly before it runs. See device.rs.
+addEventListener("beforeinstallprompt", (event) => (window.installOffer = event));
+
 function say(text) {
   // The app removes this as soon as it runs.
   const message = document.getElementById("boot-message");
@@ -23,5 +26,9 @@ if (server && location.hostname.endsWith(".vercel.app")) {
   } catch (error) {
     console.error(error);
     say("The app could not be loaded. Check your connection and reload the page. If that does not help, update your browser.");
+    // The window of an installed app has no button for this.
+    document.getElementById("boot-reload")?.removeAttribute("hidden");
   }
+  // The app does not depend on it, and browsers do not have it without HTTPS.
+  navigator.serviceWorker?.register("/sw.js").catch(console.warn);
 }

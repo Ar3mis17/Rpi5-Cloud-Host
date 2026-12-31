@@ -13,6 +13,16 @@ export function file(name, size, mimeType = 'application/octet-stream') {
   return { name, mimeType, buffer: randomBytes(size) };
 }
 
+/** What browsers write into the console because of Playwright, or as advice for everybody. */
+const NOT_ABOUT_THE_APP = [
+  // This is what Firefox calls the code of Playwright. While a test is recorded, it measures
+  // pages that are still loading, and Firefox warns about that.
+  '{file: "debugger eval code"',
+  'Service Worker registration blocked by Playwright',
+  // WebKit says what the page cannot do. It does not want to.
+  'This document is not cross-origin isolated',
+];
+
 /**
  * Somebody with a browser of their own, and what they do in the app. Everything that the
  * browser complains about in its console fails the test, unless the test tolerates it.
@@ -26,9 +36,7 @@ export class Visitor {
     this.name = `${name}-${randomBytes(4).toString('hex')}`;
     this.email = `${this.name}@example.test`;
     page.on('console', (message) => {
-      // This is what Firefox calls the code of Playwright. While a test is recorded, it measures
-      // pages that are still loading, and Firefox warns about that.
-      if (message.text().includes('{file: "debugger eval code"')) return;
+      if (NOT_ABOUT_THE_APP.some((text) => message.text().includes(text))) return;
       if (['error', 'warning'].includes(message.type())) this.#complain(message.text());
     });
     page.on('pageerror', (error) => this.#complain(error.message));
@@ -184,7 +192,8 @@ export class Visitor {
 
 /**
  * Playwright loses some pages in Firefox and WebKit if they come with this header, and then
- * waits for them forever. The production tests check the header.
+ * waits for them forever. The production tests check the header. This cannot be used together
+ * with sw.js.
  */
 async function withoutOpenerPolicy(context) {
   await context.route(
@@ -201,11 +210,12 @@ async function withoutOpenerPolicy(context) {
 
 export const test = base.extend({
   /** Opens another browser window, with nothing in common with the ones before. */
-  visitor: async ({ browser }, use) => {
+  visitor: async ({ browser, serviceWorkers }, use) => {
     const visitors = [];
-    await use(async (name) => {
-      const context = await browser.newContext();
-      if (browser.browserType().name() !== 'chromium') await withoutOpenerPolicy(context);
+    await use(async (name, options) => {
+      const context = await browser.newContext(options);
+      const isChromium = browser.browserType().name() === 'chromium';
+      if (!isChromium && serviceWorkers === 'block') await withoutOpenerPolicy(context);
       const visitor = new Visitor(await context.newPage(), name);
       visitors.push(visitor);
       return visitor;

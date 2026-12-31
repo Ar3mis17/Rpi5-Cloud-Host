@@ -5,11 +5,15 @@
 	encode zstd gzip
 
 	header {
-		Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		Cross-Origin-Opener-Policy same-origin
 		Referrer-Policy same-origin
 		X-Content-Type-Options nosniff
 	}
+
+	# sw.js takes the files that are shared with the installed app. If the browser does not have
+	# it any more, the app opens without them and says so.
+	redir /receive-files /dashboard?incoming=files 303
 
 	# The names of these files change with their content.
 	@versioned {

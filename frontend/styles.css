@@ -430,6 +430,7 @@ dialog footer {
 
 .badge {
   display: inline-block;
+  margin-inline-start: 0.5rem;
   padding: 0.0625rem 0.5rem;
   border-radius: 1rem;
   background: var(--tint);
@@ -678,6 +679,10 @@ main > section:not(.card) {
   border-radius: var(--radius);
 }
 
+.folder .card {
+  margin-block-end: 0.75rem;
+}
+
 .folder.dragging {
   outline: 3px dashed var(--primary);
   outline-offset: 0.5rem;
@@ -750,10 +755,6 @@ main > section:not(.card) {
 
 .items td.name > .link {
   max-width: calc(100% - 2rem);
-}
-
-.items .badge {
-  margin-inline-start: 0.5rem;
 }
 
 .items .size,

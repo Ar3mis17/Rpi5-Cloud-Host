@@ -2,7 +2,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use shared::{ReceivedShareResponse, ShareResponse};
 
-use super::share_dialog::ShareItem;
+use super::{dashboard::StorageChanges, share_dialog::ShareItem};
 use crate::{
     api::Api,
     format,
@@ -13,8 +13,15 @@ use crate::{
 #[component]
 pub fn Shares() -> impl IntoView {
     let api = expect_context::<Api>();
-    let own = Loaded::new(move || api.shares(None));
-    let received = Loaded::new(move || api.received_shares());
+    let changes = expect_context::<StorageChanges>();
+    let own = Loaded::new(move || {
+        changes.track();
+        api.shares(None)
+    });
+    let received = Loaded::new(move || {
+        changes.track();
+        api.received_shares()
+    });
     view! {
         <Title text="Shared"/>
         <h1 tabindex="-1">"Shared"</h1>

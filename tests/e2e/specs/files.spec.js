@@ -41,8 +41,32 @@ test('the page says when the app does not load', async ({ visitor }) => {
     await expect(ada.page.getByRole('status')).toContainText('The app could not be loaded.');
     await ada.page.unroute(/\.wasm$/);
   }
-  await ada.page.reload();
+  await ada.page.getByRole('link', { name: 'Reload the page' }).click();
   await expect(ada.heading('Sign in')).toBeVisible();
+});
+
+test('returning to the app shows what has changed on other devices', async ({ visitor }) => {
+  const ada = await visitor('ada');
+  await ada.register();
+  // The page does not take part in this.
+  const createElsewhere = (name) => ada.api('POST', '/files/folder', { name, parent_id: null });
+  // Pages of a test are always visible, so nobody can return to them.
+  const comeBack = () =>
+    ada.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  await createElsewhere('From the phone');
+  await expect(ada.page.getByText('Nothing here yet')).toBeVisible();
+  await comeBack();
+  await expect(ada.row('From the phone')).toBeVisible();
+
+  // Devices that have just been switched on do not have a connection yet.
+  ada.tolerate(/Failed to load resource/);
+  const quota = '**/api/v1/files/quota';
+  await ada.page.route(quota, (route) => route.abort());
+  await createElsewhere('From the tablet');
+  await Promise.all([ada.page.waitForEvent('requestfailed'), comeBack()]);
+  await ada.page.unroute(quota);
+  await expect(ada.row('From the phone')).toBeVisible();
+  await expect(ada.row('From the tablet')).toBeVisible();
 });
 
 test('folders in folders', async ({ visitor }) => {
@@ -267,6 +291,27 @@ test('a button always belongs to the same file', async ({ visitor }) => {
   await keyboard.press('Enter');
   await expect(ada.row('n.txt')).toBeVisible();
   await expect(ada.button('Rename n.txt')).toBeFocused();
+});
+
+test('a button keeps the focus while its row moves, however slow the browser is', async ({ visitor }) => {
+  const ada = await visitor('ada');
+  await ada.register();
+  await ada.upload(file('m.txt', 10));
+  // A busy computer shows the page less often.
+  await ada.page.evaluate(() => {
+    const waiting = [];
+    window.requestAnimationFrame = (react) => waiting.push(react);
+    window.showPage = () => waiting.splice(0).forEach((react) => react(performance.now()));
+  });
+  // Until it does so again, the list changes twice, and the user goes on in between.
+  await ada.heading('My files').focus();
+  await ada.upload(file('a.txt', 10));
+  await ada.button('Delete m.txt').focus();
+  for (const name of ['One', 'Two']) await ada.api('POST', '/files/folder', { name });
+  await ada.upload(file('b.txt', 10));
+  await expect(ada.rows).toHaveCount(5);
+  await ada.page.evaluate(() => window.showPage());
+  await expect(ada.button('Delete m.txt')).toBeFocused();
 });
 
 test('long names do not break the page', async ({ visitor }) => {

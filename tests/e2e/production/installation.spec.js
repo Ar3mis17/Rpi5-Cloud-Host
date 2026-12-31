@@ -82,6 +82,19 @@ test('Caddy brings the app from Vercel and the API together', async () => {
   for (const address of ['/login', '/dashboard/files/123?page=2', '/share']) {
     expect(await site.get(address), address).toMatchObject({ status: 200, body: page.body });
   }
+  // What browsers need to install the app.
+  for (const [address, type] of [
+    ['/manifest.json', 'application/json; charset=utf-8'],
+    ['/sw.js', 'application/javascript; charset=utf-8'],
+    ['/icons/512.png', 'image/png'],
+  ]) {
+    const { status, headers } = await site.get(address);
+    expect({ status, type: headers['content-type'] }, address).toEqual({ status: 200, type });
+  }
+  expect(await site.get('/receive-files', { method: 'POST', body: 'a photo' })).toMatchObject({
+    status: 303,
+    headers: { location: '/dashboard?incoming=files' },
+  });
   // A file that does not exist must not turn into a page, and neither must an API error.
   expect((await site.get('/frontend-0000000000000000.js')).status).toBe(404);
   for (const address of ['/api', '/api/v1/unknown', '/api/v1/files']) {
@@ -223,6 +236,11 @@ test('the app can also come from this computer', async ({ visitor }) => {
     headers: { 'cross-origin-opener-policy': 'same-origin', 'x-content-type-options': 'nosniff' },
   });
   expect((await site.get('/frontend-0000000000000000.js')).status).toBe(404);
+  expect((await site.get('/manifest.json')).headers['content-type']).toBe('application/json');
+  expect(await site.get('/receive-files', { method: 'POST', body: 'a photo' })).toMatchObject({
+    status: 303,
+    headers: { location: '/dashboard?incoming=files' },
+  });
   const grace = await known(visitor, 'grace');
   await grace.signIn();
 });

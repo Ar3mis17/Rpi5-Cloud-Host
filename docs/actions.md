@@ -32,7 +32,7 @@ if it stopped working. Use it as a checklist when something is added or changed.
 
 | Action | In the app | Request | Who | Request → answer | Effect | Tests |
 | --- | --- | --- | --- | --- | --- | --- |
-| Look into a folder, page through it | `Folder`, `Listing`, `Breadcrumbs`, `Pager` | `GET /files?parent_id=&page=&page_size=` | Session, own folders | → `FolderListing` | None | `api/files::folders_can_be_browsed`, `specs/files: folders in folders`, `… long lists have pages` |
+| Look into a folder, page through it | `Folder`, `Listing`, `Breadcrumbs`, `Pager` | `GET /files?parent_id=&page=&page_size=` | Session, own folders | → `FolderListing` | None | `api/files::folders_can_be_browsed`, `specs/files: folders in folders`, `… long lists have pages`, `… returning to the app shows what has changed on other devices` |
 | Create a folder | `NewFolderDialog` | `POST /files/folder` | Session | `CreateFolderRequest` → `FileEntry` | `files` | `api/files::names_are_unique_within_a_folder`, `specs/files: names have to be valid and unique` |
 | Rename | `RenameDialog` | `PATCH /files/{id}` | Session, own items | `UpdateFileRequest` → `FileEntry` | `files.name` | `api/files::items_can_be_renamed_and_moved`, `specs/files: rename, move, delete, restore and remove` |
 | Move, also to the top level | `MoveDialog` | `PATCH /files/{id}` with `parent_id` | Session, own items. Not into itself or below | `UpdateFileRequest` → `FileEntry` | `files.parent_id` | The same |
@@ -56,6 +56,17 @@ when it is on the disk.
 | Finish | Automatically | `POST /uploads/{id}/complete` | Session, own upload | `UploadCompleteRequest` → `FileEntry` | Chunks are joined in a temporary file and compared with every checksum. The file gets its final name, then the row in `files` is committed. Can be repeated | `api/uploads::a_failing_database_leaves_no_phantom_file`, `…::damage_on_the_disk_is_noticed_and_repaired` |
 | Decide about a taken name | `UploadRow` | `POST /uploads/initiate` with `on_conflict` | Session | As above | The upload is refused, or keeps both files and gets a number. Nothing is ever overwritten | `specs/uploads: a taken name is noticed and both files can be kept` |
 | Pause, continue, cancel | `UploadRow` | `DELETE /uploads/{id}` for cancel | Session, own upload | → `204` | Chunks and reserved quota are released. Abandoned uploads expire after 48 hours | `api/uploads::uploads_can_be_cancelled_and_expire`, `specs/uploads: pause, resume and cancel` |
+
+## As an app
+
+Browsers can install the website as an app, described by `frontend/manifest.json`. `frontend/sw.js` runs
+next to it and answers some requests before they reach the server.
+
+| Action | In the app | Request | Who | Request → answer | Effect | Tests |
+| --- | --- | --- | --- | --- | --- | --- |
+| Install it | `Install`, or the menu of the browser | None | Anyone, with HTTPS | – | None on the server | `specs/app: browsers have what they need to install the app`, `… the installed app has a window of its own`, `… the settings offer to install the app` |
+| Share files with it from another app | `sw.js`, then `Incoming` | `POST /receive-files`, not under `/api/v1`. Only reaches the server if the browser does not have `sw.js` any more | Anyone, also other websites. So nothing is uploaded before the user agrees | Form with `files` → `303` to the app, which asks `sw.js` for them. If it does not have them, the app says so | None before that, and then the same as for chosen files | `specs/app: shared files are uploaded to the folder that the user opens`, `… shared files wait for the user to sign in, but not for the next one`, `… files that are shared without a connection are not lost`, `… the app says when shared files got lost` |
+| Open it without a connection | `sw.js` | Any page | Anyone | → a page that says so | None | `specs/app: without a connection there is a page that says so` |
 
 ## Sharing
 

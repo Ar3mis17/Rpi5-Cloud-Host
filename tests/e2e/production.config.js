@@ -21,6 +21,8 @@ export default defineConfig({
     actionTimeout: 15_000,
     launchOptions: {
       args: [
+        // The setting above does not apply to sw.js.
+        '--ignore-certificate-errors',
         `--host-resolver-rules=${Object.entries(PORTS)
           .map(([port, here]) => `MAP ${HOST}:${port} 127.0.0.1:${here}`)
           .join(', ')}`,
