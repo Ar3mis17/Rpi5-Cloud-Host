@@ -1,5 +1,7 @@
 //! What the app asks of the browser besides showing a page.
 
+use std::cell::RefCell;
+
 use js_sys::{Array, Function, Promise, Reflect, Uint8Array};
 use leptos::prelude::{
     document, on_cleanup, request_animation_frame, window, window_event_listener_untyped,
@@ -32,11 +34,30 @@ pub fn address_of(path: &str) -> String {
     format!("{}{path}", window().location().origin().unwrap_or_default())
 }
 
+thread_local! {
+    /// Gets the focus back when the browser shows the page the next time, see [`keep_focus`].
+    static MOVED: RefCell<Option<HtmlElement>> = const { RefCell::new(None) };
+}
+
 /// Whether the user is somewhere particular, for example in an input field.
 pub fn has_focus() -> bool {
+    focused().is_some()
+}
+
+/// The element with the focus, also while it does not have it because it is being moved.
+fn focused() -> Option<HtmlElement> {
+    active_element().or_else(|| {
+        MOVED
+            .with_borrow(Option::clone)
+            .filter(|element| element.is_connected())
+    })
+}
+
+fn active_element() -> Option<HtmlElement> {
     document()
         .active_element()
-        .is_some_and(|element| element.tag_name() != "BODY")
+        .filter(|element| element.tag_name() != "BODY")
+        .and_then(|element| element.dyn_into().ok())
 }
 
 pub fn focus(selector: &str) {
@@ -49,13 +70,14 @@ pub fn focus(selector: &str) {
 /// Runs something that changes the page. An element loses the focus if it is only moved, for
 /// example because its list has got longer, and has it again afterwards.
 pub fn keep_focus(change: impl FnOnce()) {
-    let focused = document()
-        .active_element()
-        .and_then(|element| element.dyn_into::<HtmlElement>().ok());
+    MOVED.set(focused());
     change();
-    // Leptos updates the page after this function, and before the browser shows it.
-    request_animation_frame(move || {
-        if let Some(element) = focused.filter(|element| element.is_connected() && !has_focus()) {
+    // Leptos updates the page after this function, and before the browser shows it. On a busy
+    // computer there may be more changes before that, and the user may have gone on to something
+    // else. So this is about whatever had the focus last, and the first call does it for all.
+    request_animation_frame(|| {
+        let moved = MOVED.take().filter(|element| element.is_connected());
+        if let (Some(element), None) = (moved, active_element()) {
             let options = FocusOptions::new();
             options.set_prevent_scroll(true);
             let _ = element.focus_with_options(&options);

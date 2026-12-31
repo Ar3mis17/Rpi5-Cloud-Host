@@ -293,6 +293,27 @@ test('a button always belongs to the same file', async ({ visitor }) => {
   await expect(ada.button('Rename n.txt')).toBeFocused();
 });
 
+test('a button keeps the focus while its row moves, however slow the browser is', async ({ visitor }) => {
+  const ada = await visitor('ada');
+  await ada.register();
+  await ada.upload(file('m.txt', 10));
+  // A busy computer shows the page less often.
+  await ada.page.evaluate(() => {
+    const waiting = [];
+    window.requestAnimationFrame = (react) => waiting.push(react);
+    window.showPage = () => waiting.splice(0).forEach((react) => react(performance.now()));
+  });
+  // Until it does so again, the list changes twice, and the user goes on in between.
+  await ada.heading('My files').focus();
+  await ada.upload(file('a.txt', 10));
+  await ada.button('Delete m.txt').focus();
+  for (const name of ['One', 'Two']) await ada.api('POST', '/files/folder', { name });
+  await ada.upload(file('b.txt', 10));
+  await expect(ada.rows).toHaveCount(5);
+  await ada.page.evaluate(() => window.showPage());
+  await expect(ada.button('Delete m.txt')).toBeFocused();
+});
+
 test('long names do not break the page', async ({ visitor }) => {
   const ada = await visitor('ada');
   await ada.register();
